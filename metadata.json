@@ -1,0 +1,6 @@
+{
+  "name": "BiteFlow Burgers",
+  "description": "End-to-end digital ordering website and kitchen inventory & supplier management system for BiteFlow Burgers with WhatsApp checkout, automatic recipe deduction, and one-click restocking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

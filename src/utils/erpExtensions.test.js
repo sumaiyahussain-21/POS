@@ -1,0 +1,164 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { INITIAL_ERP_STATE } from "../data/erpSeedData.js";
+import { createInitialState } from "../data/seedData.js";
+import {
+  buildSystemAlerts,
+  calculatePosTotals,
+  calculateZoneDeliveryFee,
+  canRoleAccessModule,
+  computeShiftClosingSummary,
+  computeStockTakeVariances,
+  convertQuantityByUom,
+  deductFefoBatches,
+  evaluateAutoPoTriggers,
+  generateNextTokenNumber,
+  runDateRangeMrp,
+  validateAndApplyPromoCode,
+  validateSplitPayment
+} from "./erpExtensions.js";
+
+test("RBAC enforces module permissions across all 4 staff roles", () => {
+  assert.equal(canRoleAccessModule("Owner/Admin", "finance"), true);
+  assert.equal(canRoleAccessModule("Owner/Admin", "system"), true);
+  assert.equal(canRoleAccessModule("Cashier", "pos"), true);
+  assert.equal(canRoleAccessModule("Cashier", "finance"), false);
+  assert.equal(canRoleAccessModule("Chef", "kitchen"), true);
+  assert.equal(canRoleAccessModule("Chef", "purchasing"), false);
+  assert.equal(canRoleAccessModule("Storekeeper", "purchasing"), true);
+  assert.equal(canRoleAccessModule("Storekeeper", "pos"), false);
+});
+
+test("POS checkout calculates modifiers, promo discount, tax, and split payment accurately", () => {
+  const totals = calculatePosTotals({
+    items: [
+      {
+        menuItemId: "burger-classic-zinger",
+        pricePkr: 690,
+        quantity: 2,
+        modifiers: [{ name: "Extra Cheese", pricePkr: 90 }]
+      }
+    ],
+    discountPkr: 160,
+    taxRatePct: 16,
+    taxInclusive: false
+  });
+  // (690 + 90) * 2 = 1560; net = 1400; tax 16% = 224; total = 1624
+  assert.equal(totals.subtotalPkr, 1560);
+  assert.equal(totals.netSubtotalPkr, 1400);
+  assert.equal(totals.taxPkr, 224);
+  assert.equal(totals.grandTotalPkr, 1624);
+
+  const badSplit = validateSplitPayment(1624, "Split", 1000, 500);
+  assert.equal(badSplit.valid, false);
+  const goodSplit = validateSplitPayment(1624, "Split", 1000, 624);
+  assert.equal(goodSplit.valid, true);
+  assert.equal(goodSplit.cashPortion, 1000);
+  assert.equal(goodSplit.cardPortion, 624);
+});
+
+test("Promo code engine validates percent, fixed, minimum spend, and free delivery", () => {
+  const ok = validateAndApplyPromoCode("BITE15", INITIAL_ERP_STATE.promoCodes, 1200, 150);
+  assert.equal(ok.valid, true);
+  assert.equal(ok.discountPkr, 180);
+
+  const tooLow = validateAndApplyPromoCode("BITE15", INITIAL_ERP_STATE.promoCodes, 500, 150);
+  assert.equal(tooLow.valid, false);
+
+  const freeDel = validateAndApplyPromoCode("FREEDEL", INITIAL_ERP_STATE.promoCodes, 600, 180);
+  assert.equal(freeDel.valid, true);
+  assert.equal(freeDel.freeDelivery, true);
+  assert.equal(freeDel.discountPkr, 180);
+});
+
+test("Delivery zone fee respects free-above threshold and pickup exemption", () => {
+  const dha = INITIAL_ERP_STATE.deliveryZones.find((z) => z.id === "zone-dha");
+  assert.equal(calculateZoneDeliveryFee(dha, 900, "Delivery"), 180);
+  assert.equal(calculateZoneDeliveryFee(dha, 1600, "Delivery"), 0);
+  assert.equal(calculateZoneDeliveryFee(dha, 900, "Pickup"), 0);
+});
+
+test("UoM conversions accurately convert between Purchase, Storage, and Recipe units", () => {
+  const chickenRule = INITIAL_ERP_STATE.uomRules.find((r) => r.inventoryItemId === "inv-chicken");
+  assert.equal(convertQuantityByUom(2, "purchase", "storage", chickenRule), 20); // 2 cartons = 20 kg
+  assert.equal(convertQuantityByUom(1.5, "storage", "recipe", chickenRule), 1500); // 1.5 kg = 1500 g
+  assert.equal(convertQuantityByUom(500, "recipe", "storage", chickenRule), 0.5); // 500 g = 0.5 kg
+});
+
+test("FEFO batch deduction depletes earliest-expiring non-quarantined batch first", () => {
+  const batches = [
+    { id: "b-late", inventoryItemId: "inv-chicken", expiryDate: "2026-12-20", remainingQuantity: 10, qualityStatus: "Active" },
+    { id: "b-quar", inventoryItemId: "inv-chicken", expiryDate: "2026-12-06", remainingQuantity: 5, qualityStatus: "Quarantined" },
+    { id: "b-early", inventoryItemId: "inv-chicken", expiryDate: "2026-12-08", remainingQuantity: 3, qualityStatus: "Near Expiry" }
+  ];
+  const next = deductFefoBatches(batches, "inv-chicken", 4.5);
+  assert.equal(next.find((b) => b.id === "b-early").remainingQuantity, 0);
+  assert.equal(next.find((b) => b.id === "b-quar").remainingQuantity, 5); // untouched
+  assert.equal(next.find((b) => b.id === "b-late").remainingQuantity, 8.5);
+});
+
+test("Auto-PO engine supports Mode A (Full Auto-Dispatch) and Mode B (Draft Approval)", () => {
+  const state = createInitialState();
+  const baseParams = {
+    inventory: state.inventory.filter((i) => i.id === "inv-chicken"),
+    planningMeta: INITIAL_ERP_STATE.planningMeta,
+    purchaseOrders: [],
+    suppliers: state.suppliers,
+    supplierMappings: INITIAL_ERP_STATE.supplierMappings
+  };
+
+  const modeA = evaluateAutoPoTriggers({
+    ...baseParams,
+    autoPoConfig: { enabled: true, mode: "full_auto_dispatch", dispatchWhatsApp: true }
+  });
+  assert.equal(modeA.createdPos.length, 1);
+  assert.equal(modeA.createdPos[0].status, "Dispatched");
+
+  const modeB = evaluateAutoPoTriggers({
+    ...baseParams,
+    autoPoConfig: { enabled: true, mode: "draft_approval" }
+  });
+  assert.equal(modeB.createdPos.length, 1);
+  assert.equal(modeB.createdPos[0].status, "Draft (Pending Approval)");
+});
+
+test("Date-range MRP multiplies daily demand by date span and consolidates by supplier", () => {
+  const state = createInitialState();
+  const result = runDateRangeMrp({
+    startDate: "2026-12-07",
+    endDate: "2026-12-09",
+    selectedMenuIds: ["burger-classic-zinger"],
+    selectedMaterialIds: ["inv-chicken", "inv-buns"],
+    dailyDemandByMenu: { "burger-classic-zinger": 40 },
+    menu: state.menu,
+    inventory: state.inventory,
+    purchaseOrders: [],
+    planningMeta: INITIAL_ERP_STATE.planningMeta,
+    suppliers: state.suppliers
+  });
+  assert.equal(result.daysCount, 3); // Dec 7, 8, 9
+  const chk = result.rows.find((r) => r.inventoryItemId === "inv-chicken");
+  assert.ok(chk);
+  assert.equal(chk.grossRequirement, 18); // 40 * 3 * 0.15 kg
+  assert.ok(result.consolidatedSuppliers.length >= 1);
+});
+
+test("Shift Closing Z-Report & Stock-Take Reconciliation calculate variances and generate alerts", () => {
+  const shiftSummary = computeShiftClosingSummary(INITIAL_ERP_STATE.shifts[0], 18500);
+  assert.equal(shiftSummary.expectedCashPkr, 18950);
+  assert.equal(shiftSummary.cashVariancePkr, -450);
+  assert.equal(shiftSummary.hasVarianceAlert, true);
+
+  const state = createInitialState();
+  const variances = computeStockTakeVariances(state.inventory, INITIAL_ERP_STATE.planningMeta, { "inv-chicken": 3.2 });
+  const chkVar = variances.find((v) => v.inventoryItemId === "inv-chicken");
+  assert.equal(chkVar.varianceQty, -1);
+  assert.equal(chkVar.varianceValuePkr, -880);
+
+  const alerts = buildSystemAlerts(state, INITIAL_ERP_STATE);
+  assert.ok(alerts.some((a) => a.category === "Low Stock"));
+  assert.ok(alerts.some((a) => a.category === "Expiry Warning"));
+  assert.ok(alerts.some((a) => a.category === "Pending PO Approval"));
+  assert.ok(alerts.some((a) => a.category === "Shift Cash Variance"));
+  assert.equal(generateNextTokenNumber([{ tokenNumber: "T-104" }]), "T-105");
+});

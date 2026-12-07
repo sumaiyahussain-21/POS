@@ -1,0 +1,157 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #F7F4EF;
+    color: #1E1B18;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Whisper-light (3.5% opacity) meal & kitchen ingredients doodle texture on #F7F4EF */
+.bg-kitchen-doodle {
+  background-color: #F7F4EF;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260' fill='none'%3E%3Cg stroke='%231E1B18' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' opacity='0.036'%3E%3C!-- Burger --%3E%3Cpath d='M26 52 C26 36 42 28 58 28 C74 28 90 36 90 52 Z'/%3E%3Cpath d='M24 58 Q36 53 48 58 Q60 63 72 58 Q82 54 92 58'/%3E%3Crect x='26' y='63' width='64' height='8' rx='4'/%3E%3Cpath d='M28 74 H88 C88 80 83 84 77 84 H39 C33 84 28 80 28 74 Z'/%3E%3C!-- French Fries Carton --%3E%3Cpath d='M162 48 L168 88 H202 L208 48 L194 54 H176 Z'/%3E%3Cpath d='M168 48 V30 H175 V48 M179 52 V24 H186 V52 M190 52 V28 H197 V52 M200 48 V33 H206 V48'/%3E%3C!-- Crispy Drumstick --%3E%3Cpath d='M116 122 C116 108 134 102 146 112 C156 120 152 136 138 140 L120 148 L112 140 Z'/%3E%3Cpath d='M114 144 L98 158 C94 156 90 160 93 164 C90 168 95 172 99 169 L118 148'/%3E%3C!-- Soda Cup with Straw --%3E%3Cpath d='M200 132 H234 L228 182 H206 Z'/%3E%3Cpath d='M196 132 H238 M217 132 L224 108 L236 106'/%3E%3Ccircle cx='217' cy='156' r='8'/%3E%3C!-- Cheese Wedge --%3E%3Cpath d='M28 188 L76 174 L84 202 H28 Z'/%3E%3Ccircle cx='46' cy='192' r='3.5'/%3E%3Ccircle cx='64' cy='189' r='2.5'/%3E%3C!-- Chef Hat --%3E%3Cpath d='M138 228 V206 C126 206 122 192 132 186 C134 174 154 174 158 184 C170 184 174 202 162 206 V228 Z'/%3E%3Cpath d='M138 218 H162'/%3E%3C!-- Tomato Slice --%3E%3Ccircle cx='226' cy='224' r='16'/%3E%3Cpath d='M226 208 V200 M226 208 L220 203 M226 208 L232 203'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+/* Whisper-light (3.8% opacity) meal doodle texture on warm fawn sidebar (#EFE9DF) */
+.bg-kitchen-doodle-sidebar {
+  background-color: #EFE9DF;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 260 260' fill='none'%3E%3Cg stroke='%231E1B18' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' opacity='0.038'%3E%3Cpath d='M26 52 C26 36 42 28 58 28 C74 28 90 36 90 52 Z'/%3E%3Crect x='26' y='62' width='64' height='8' rx='4'/%3E%3Cpath d='M28 74 H88 C88 80 83 84 77 84 H39 C33 84 28 80 28 74 Z'/%3E%3Cpath d='M162 48 L168 88 H202 L208 48 L194 54 H176 Z'/%3E%3Cpath d='M168 48 V30 H175 V48 M182 52 V24 H189 V52 M196 48 V31 H203 V48'/%3E%3Cpath d='M116 122 C116 108 134 102 146 112 C156 120 152 136 138 140 L120 148 L112 140 Z'/%3E%3Cpath d='M200 132 H234 L228 182 H206 Z'/%3E%3Cpath d='M138 228 V206 C126 206 122 192 132 186 C134 174 154 174 158 184 C170 184 174 202 162 206 V228 Z'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+/* Warm golden-cream Login Portal backdrop with clearly visible, theme-matched BiteFlow meal doodles */
+.bg-login-theme-doodle {
+  background-color: #FBF3D8;
+  background-image:
+    radial-gradient(circle at 74% 40%, rgba(253, 224, 71, 0.28) 0%, rgba(251, 243, 216, 0) 58%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 260 260' fill='none'%3E%3Cg stroke='%23B48224' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round' opacity='0.28'%3E%3C!-- Signature Burger --%3E%3Cpath d='M26 52 C26 36 42 28 58 28 C74 28 90 36 90 52 Z'/%3E%3Ccircle cx='46' cy='40' r='1.6' fill='%23B48224'/%3E%3Ccircle cx='58' cy='36' r='1.6' fill='%23B48224'/%3E%3Ccircle cx='70' cy='40' r='1.6' fill='%23B48224'/%3E%3Cpath d='M24 58 Q36 53 48 58 Q60 63 72 58 Q82 54 92 58'/%3E%3Crect x='26' y='63' width='64' height='8' rx='4'/%3E%3Cpath d='M28 74 H88 C88 80 83 84 77 84 H39 C33 84 28 80 28 74 Z'/%3E%3C!-- French Fries Carton --%3E%3Cpath d='M162 48 L168 88 H202 L208 48 L194 54 H176 Z'/%3E%3Cpath d='M168 48 V30 H175 V48 M179 52 V24 H186 V52 M190 52 V28 H197 V52 M200 48 V33 H206 V48'/%3E%3C!-- Crispy Drumstick --%3E%3Cpath d='M116 122 C116 108 134 102 146 112 C156 120 152 136 138 140 L120 148 L112 140 Z'/%3E%3Cpath d='M114 144 L98 158 C94 156 90 160 93 164 C90 168 95 172 99 169 L118 148'/%3E%3C!-- Soda Cup with Straw --%3E%3Cpath d='M200 132 H234 L228 182 H206 Z'/%3E%3Cpath d='M196 132 H238 M217 132 L224 108 L236 106'/%3E%3Ccircle cx='217' cy='156' r='8'/%3E%3C!-- Cheese Wedge --%3E%3Cpath d='M28 188 L76 174 L84 202 H28 Z'/%3E%3Ccircle cx='46' cy='192' r='3.5'/%3E%3Ccircle cx='64' cy='189' r='2.5'/%3E%3C!-- Chef Hat --%3E%3Cpath d='M138 228 V206 C126 206 122 192 132 186 C134 174 154 174 158 184 C170 184 174 202 162 206 V228 Z'/%3E%3Cpath d='M138 218 H162'/%3E%3C!-- Fresh Tomato --%3E%3Ccircle cx='226' cy='224' r='16'/%3E%3Cpath d='M226 208 V200 M226 208 L220 203 M226 208 L232 203'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: no-repeat, repeat;
+}
+
+@keyframes softAlertPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes tabFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) translateY(0);
+  }
+}
+
+@keyframes rowHighlightUp {
+  0% {
+    background-color: rgba(37, 211, 102, 0.22);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes rowHighlightDown {
+  0% {
+    background-color: rgba(245, 158, 11, 0.22);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.animate-low-stock-pulse {
+  animation: softAlertPulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.animate-tab-enter {
+  animation: tabFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal-in {
+  animation: modalPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-drawer-in {
+  animation: drawerSlideIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-toast-in {
+  animation: toastSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-row-up {
+  animation: rowHighlightUp 1800ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-row-down {
+  animation: rowHighlightDown 1800ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-low-stock-pulse,
+  .animate-tab-enter,
+  .animate-modal-in,
+  .animate-drawer-in,
+  .animate-toast-in,
+  .animate-row-up,
+  .animate-row-down {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

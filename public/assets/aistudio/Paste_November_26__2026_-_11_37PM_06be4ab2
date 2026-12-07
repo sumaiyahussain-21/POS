@@ -1,0 +1,1400 @@
+________________________________________
+TABLE OF CONTENTS
+1.	Project Overview
+2.	Business Objectives
+3.	System Architecture
+4.	Owner Dashboard
+5.	POS and Order Management
+6.	Product and Menu Management
+7.	Inventory and Warehouse Management
+8.	Material Master Management
+9.	Unit of Measurement Management
+10.	Automatic Reorder Point Planning
+11.	Lead Time Management
+12.	Purchase Requisition Management
+13.	Purchase Order Management
+14.	Goods Receipt Note (GRN)
+15.	Supplier Management
+16.	Supplier Invoice Management
+17.	Three-Way Matching
+18.	Accounts Payable and Supplier Payments
+19.	Excel and CSV Import Center
+20.	Bill of Materials (BOM)
+21.	Recipe Management
+22.	Material Requirements Planning (MRP)
+23.	Production Planning
+24.	Production Orders
+25.	Material Consumption and Backflushing
+26.	Production Output and Yield
+27.	Production Variance Management
+28.	Batch and Expiry Management
+29.	Semi-Finished and Finished Goods
+30.	Product Costing
+31.	Financial Accounting
+32.	Cash and Bank Management
+33.	Expense Management
+34.	Employee Management
+35.	Kitchen Display System
+36.	Customer Relationship Management
+37.	Business Intelligence
+38.	AI Business Assistant
+39.	Notifications and Automation
+40.	User Roles and Permissions
+41.	Audit and Security
+42.	Database Architecture
+43.	API and Integration Requirements
+44.	Non-Functional Requirements
+45.	Testing and Quality Assurance
+46.	Implementation Roadmap
+47.	Acceptance Criteria
+48.	Future Enhancements
+49.	Final Development Instructions
+________________________________________
+1. PROJECT OVERVIEW
+1.1 Project Vision
+Transform the existing restaurant management application into an integrated Restaurant Enterprise Resource Planning (ERP) system.
+The existing software already manages orders, invoices and inventory.
+The upgraded system must connect all restaurant business operations through one centralized platform.
+The system should adopt relevant enterprise business processes from:
+•	SAP S/4HANA Private Cloud.
+•	Odoo ERP.
+•	Oracle Fusion Cloud ERP.
+•	Microsoft Dynamics 365.
+The objective is not to replicate the complexity of these enterprise platforms. Instead, implement their most valuable business processes in a simple, efficient, affordable and user-friendly restaurant ERP.
+1.2 Core Business Modules
+The platform must include:
+1.	Point of Sale.
+2.	Order Management.
+3.	Product Management.
+4.	Inventory Management.
+5.	Warehouse Management.
+6.	Material Master.
+7.	Reorder Point Planning.
+8.	Lead Time Management.
+9.	Procurement Management.
+10.	Purchase Requisitions.
+11.	Purchase Orders.
+12.	Goods Receipt Notes.
+13.	Supplier Management.
+14.	Supplier Invoice Management.
+15.	Accounts Payable.
+16.	Supplier Payments.
+17.	Excel Import Center.
+18.	BOM and Recipe Management.
+19.	Material Requirements Planning.
+20.	Production Planning.
+21.	Production Orders.
+22.	Production Consumption.
+23.	Production Variance.
+24.	Batch and Expiry Management.
+25.	Product Costing.
+26.	Financial Accounting.
+27.	Employee Management.
+28.	Kitchen Management.
+29.	Customer Management.
+30.	Business Intelligence.
+31.	AI Business Assistant.
+32.	Multi-Branch Management.
+1.3 Business Objectives
+The system must:
+•	Reduce manual work.
+•	Automate purchasing.
+•	Prevent ingredient shortages.
+•	Reduce unnecessary inventory.
+•	Improve supplier management.
+•	Monitor supplier delivery performance.
+•	Manage outstanding supplier payments.
+•	Standardize recipes.
+•	Control ingredient consumption.
+•	Calculate actual food costs.
+•	Identify wastage.
+•	Improve production efficiency.
+•	Track profitability.
+•	Improve financial visibility.
+•	Support business expansion.
+________________________________________
+2. BUSINESS PROCESS OVERVIEW
+The system must support two major integrated business lifecycles.
+2.1 Procurement-to-Payment Lifecycle
+Demand → Inventory Analysis → Reorder Point / MRP → Purchase Requisition → Approval → Purchase Order → Supplier Confirmation → Goods Receipt Note → Quality Inspection → Inventory Update → Supplier Invoice → Three-Way Matching → Accounts Payable → Payment → Reconciliation.
+2.2 Production Lifecycle
+Sales Demand → Production Planning → BOM Selection → MRP → Material Availability Check → Stock Reservation → Production Order → Material Consumption → Production Output → Quality Check → Finished Goods Inventory → Product Costing → Variance Analysis.
+Both lifecycles must share the same material master, inventory ledger, supplier data and financial records.
+________________________________________
+3. SYSTEM ARCHITECTURE
+3.1 Application Architecture
+Develop the platform using a modular architecture.
+Recommended layers:
+Frontend
+•	Owner dashboard.
+•	POS.
+•	Inventory.
+•	Procurement.
+•	Production.
+•	Finance.
+•	Employee management.
+•	Reporting.
+•	Mobile-friendly interfaces.
+Backend
+•	Authentication service.
+•	User management service.
+•	Order management service.
+•	Inventory service.
+•	Replenishment service.
+•	Procurement service.
+•	GRN service.
+•	Supplier invoice service.
+•	Payment service.
+•	BOM service.
+•	MRP service.
+•	Production service.
+•	Accounting service.
+•	Reporting service.
+•	Notification service.
+•	Excel import service.
+•	AI integration service.
+Database
+•	Relational transactional database.
+•	Reporting and analytics layer.
+•	Document storage.
+•	Audit records.
+3.2 Design Principles
+•	Modular functionality.
+•	Centralized business data.
+•	Reusable components.
+•	Role-based authorization.
+•	API-first development.
+•	Transactional integrity.
+•	Historical data preservation.
+•	Scalable architecture.
+•	Mobile responsiveness.
+The application must initially remain easy to operate for a small restaurant.
+Advanced modules should not make daily POS operations unnecessarily complicated.
+________________________________________
+4. OWNER DASHBOARD
+4.1 Purpose
+Create a centralized command center showing the restaurant's operational and financial position.
+4.2 Sales KPIs
+•	Today's sales.
+•	Weekly sales.
+•	Monthly sales.
+•	Total orders.
+•	Average order value.
+•	Sales by product.
+•	Sales by category.
+•	Sales by payment method.
+•	Sales trends.
+•	Best-selling products.
+•	Least-selling products.
+4.3 Financial KPIs
+•	Total revenue.
+•	Cost of goods sold.
+•	Gross profit.
+•	Operating expenses.
+•	Operating profit.
+•	Net profit.
+•	Cash balance.
+•	Bank balance.
+•	Accounts payable.
+•	Outstanding supplier payments.
+4.4 Inventory KPIs
+•	Total inventory value.
+•	Available stock.
+•	Reserved stock.
+•	Low-stock materials.
+•	Critical materials.
+•	Out-of-stock items.
+•	Expiring batches.
+•	Stock wastage.
+•	Pending purchase receipts.
+4.5 Procurement KPIs
+•	Pending PRs.
+•	Pending PO approvals.
+•	Open purchase orders.
+•	Overdue deliveries.
+•	Average supplier lead time.
+•	Supplier on-time delivery percentage.
+•	Pending GRNs.
+•	Unmatched invoices.
+•	Outstanding supplier payments.
+4.6 Production KPIs
+•	Planned production.
+•	Active production orders.
+•	Completed production orders.
+•	Ingredient consumption.
+•	Production yield.
+•	Production wastage.
+•	Production variance.
+•	Production cost.
+4.7 Dashboard Filters
+•	Today.
+•	Yesterday.
+•	This week.
+•	This month.
+•	Last month.
+•	Custom date range.
+•	Branch.
+•	Product category.
+All KPIs must be generated from actual transactions, with consistent financial definitions.
+________________________________________
+5. POS AND ORDER MANAGEMENT
+5.1 POS Features
+•	Product selection.
+•	Product categories.
+•	Product images.
+•	Product variants.
+•	Add-ons.
+•	Customization.
+•	Discounts.
+•	Taxes.
+•	Multiple payment methods.
+•	Split payments.
+•	Invoice generation.
+•	Order printing.
+•	Refunds.
+•	Cancellations.
+•	Customer association.
+5.2 Order Types
+•	Dine-in.
+•	Takeaway.
+•	Delivery.
+•	Pickup.
+5.3 Order Status
+•	Draft.
+•	Confirmed.
+•	Preparing.
+•	Ready.
+•	Completed.
+•	Cancelled.
+•	Refunded.
+5.4 Inventory Integration
+When an order is completed, the system must deduct the required inventory according to its approved recipe or BOM.
+The deduction must happen exactly once.
+Refunds and cancellations must follow controlled inventory reversal rules.
+5.5 POS Reports
+•	Daily sales.
+•	Cashier sales.
+•	Product sales.
+•	Category sales.
+•	Payment method reports.
+•	Discounts.
+•	Refunds.
+•	Cancelled orders.
+________________________________________
+6. PRODUCT AND MENU MANAGEMENT
+Each product must support:
+•	Product ID.
+•	Product Name.
+•	SKU.
+•	Barcode.
+•	Category.
+•	Description.
+•	Image.
+•	Selling Price.
+•	Tax.
+•	Active Status.
+•	Recipe/BOM.
+•	Product Type.
+•	Production Method.
+Product types:
+•	Made-to-order.
+•	Batch-produced.
+•	Purchased finished goods.
+•	Semi-finished product.
+Support multiple product variants and add-ons.
+________________________________________
+7. INVENTORY AND WAREHOUSE MANAGEMENT
+7.1 Inventory Features
+•	Real-time stock balance.
+•	Stock movement ledger.
+•	Stock transfers.
+•	Stock adjustments.
+•	Physical stock counts.
+•	Stock reservations.
+•	Batch tracking.
+•	Expiry tracking.
+•	Inventory valuation.
+•	Stock history.
+7.2 Storage Locations
+Support:
+•	Main Store.
+•	Kitchen.
+•	Refrigerator.
+•	Freezer.
+•	Dry Storage.
+•	Packaging Store.
+7.3 Inventory Transaction Types
+•	Opening Balance.
+•	Purchase Receipt.
+•	Production Consumption.
+•	Production Output.
+•	Sales Consumption.
+•	Wastage.
+•	Supplier Return.
+•	Customer Return.
+•	Stock Adjustment.
+•	Internal Transfer.
+•	Production Reversal.
+Every inventory transaction must create a traceable stock movement record.
+7.4 Inventory Valuation
+Initial valuation method:
+Moving Weighted Average Cost.
+Formula:
+New Average Cost = (Existing Stock Value + Incoming Stock Value) / (Existing Quantity + Incoming Quantity).
+FIFO can be introduced as an additional configurable method.
+The selected valuation method must be applied consistently.
+________________________________________
+8. MATERIAL MASTER MANAGEMENT
+8.1 Purpose
+Create a centralized master record for all materials used in the restaurant.
+8.2 Material Fields
+•	Material ID.
+•	Material Name.
+•	SKU.
+•	Barcode.
+•	Material Category.
+•	Material Type.
+•	Description.
+•	Base Unit.
+•	Purchase Unit.
+•	Sales Unit, where applicable.
+•	Unit Conversion.
+•	Current Stock.
+•	Minimum Stock.
+•	Maximum Stock.
+•	Reorder Point.
+•	Safety Stock.
+•	Standard Lead Time.
+•	Planning Lead Time.
+•	Preferred Supplier.
+•	Average Cost.
+•	Batch Tracking.
+•	Expiry Tracking.
+•	Active Status.
+8.3 Material Categories
+•	Meat.
+•	Chicken.
+•	Vegetables.
+•	Dairy.
+•	Bakery.
+•	Sauces.
+•	Spices.
+•	Cooking Oil.
+•	Beverages.
+•	Packaging.
+•	Cleaning Supplies.
+•	Consumables.
+8.4 Material Types
+•	Raw Material.
+•	Semi-Finished Good.
+•	Finished Good.
+•	Packaging Material.
+•	Consumable.
+________________________________________
+9. UNIT OF MEASUREMENT MANAGEMENT
+Support:
+•	Kilograms.
+•	Grams.
+•	Litres.
+•	Millilitres.
+•	Pieces.
+•	Packets.
+•	Boxes.
+•	Cartons.
+Example conversions:
+1 kg = 1,000 g.
+1 litre = 1,000 ml.
+1 carton = 12 bottles.
+The system must support material-specific conversions where the supplier's packaging differs.
+All inventory calculations must use a consistent base unit.
+________________________________________
+10. AUTOMATIC REORDER POINT PLANNING
+10.1 Purpose
+Automatically identify materials that need replenishment.
+10.2 Reorder Point Fields
+•	Material.
+•	Minimum Stock.
+•	Maximum Stock.
+•	Reorder Point.
+•	Safety Stock.
+•	Average Daily Consumption.
+•	Supplier Lead Time.
+•	Planning Lead Time.
+•	Minimum Order Quantity.
+•	Purchase Multiple.
+•	Preferred Supplier.
+10.3 Reorder Point Formula
+Reorder Point = (Average Daily Consumption × Planning Lead Time) + Safety Stock.
+Example:
+Daily chicken consumption = 8 kg.
+Planning lead time = 3 days.
+Safety stock = 5 kg.
+Reorder Point = (8 × 3) + 5 = 29 kg.
+When the applicable available or projected stock position reaches the configured threshold, the system must trigger replenishment.
+10.4 Stock Position Calculation
+Available Stock = On-Hand Stock − Reserved Stock − Blocked Stock.
+Projected Stock = Available Stock + Confirmed Incoming Stock − Outstanding Demand.
+The system must distinguish physical, available, reserved, blocked, incoming and projected quantities.
+10.5 Automatic Replenishment
+Workflow:
+1.	Detect stock threshold.
+2.	Calculate projected inventory.
+3.	Check open purchase orders.
+4.	Check existing purchase requisitions.
+5.	Calculate required quantity.
+6.	Check supplier availability.
+7.	Apply minimum order quantity.
+8.	Generate PR.
+9.	Notify authorized user.
+10.	Generate PO after approval.
+10.6 Replenishment Modes
+Manual Approval Mode
+Generate PR and draft PO for approval.
+Automatic Purchasing Mode
+Create and dispatch authorized POs automatically within configured supplier, material and financial limits.
+10.7 Reorder Dashboard
+Display:
+•	Material.
+•	Current Stock.
+•	Available Stock.
+•	Reorder Point.
+•	Safety Stock.
+•	Incoming Quantity.
+•	Suggested Quantity.
+•	Preferred Supplier.
+•	Lead Time.
+•	Expected Delivery Date.
+________________________________________
+11. LEAD TIME MANAGEMENT
+11.1 Purpose
+Manage supplier delivery times and ensure that the restaurant orders materials early enough to prevent stock shortages.
+Lead Time is the elapsed time between a purchase order being dispatched and the corresponding goods becoming available through the receiving process.
+11.2 Supplier and Material Lead Time Master
+Maintain separate lead-time records for each supplier-material combination.
+Fields:
+•	Lead Time ID.
+•	Supplier ID.
+•	Material ID.
+•	Standard Lead Time.
+•	Planning Lead Time.
+•	Minimum Lead Time.
+•	Maximum Lead Time.
+•	Lead Time Unit.
+•	Working Day Configuration.
+•	Supplier Order Cut-off Time.
+•	Delivery Days.
+•	Delivery Time Window.
+•	Effective Date.
+•	Active Status.
+11.3 Lead Time Units
+Support:
+•	Hours.
+•	Calendar Days.
+•	Working Days.
+The system must calculate expected delivery dates using the supplier's delivery calendar.
+11.4 Actual Lead Time Calculation
+Actual Lead Time = Actual Receipt Date and Time − PO Dispatch Date and Time.
+Example:
+PO dispatch: Monday, 9 AM.
+GRN receipt: Wednesday, 9 AM.
+Actual Lead Time = 48 hours.
+For partial deliveries, calculate delivery lead time for each receipt and track complete PO fulfillment separately.
+11.5 Dynamic Lead Time
+Calculate actual lead times from historical delivery records.
+Example:
+Delivery	Actual Lead Time
+1	2 days
+2	3 days
+3	2 days
+4	4 days
+5	3 days
+Average Lead Time = 2.8 days.
+Support:
+•	Simple average.
+•	Weighted average.
+•	Historical planning lead time.
+•	Configurable conservative buffer.
+The system must not blindly replace planning lead time with a single recent delivery.
+11.6 Lead Time and Reorder Point Integration
+Reorder Point = (Average Daily Demand × Planning Lead Time) + Safety Stock.
+Example:
+Daily consumption = 10 kg.
+Planning lead time = 3 days.
+Safety stock = 8 kg.
+Reorder Point = 38 kg.
+11.7 Lead Time and MRP Integration
+The MRP engine must calculate:
+•	Planned order date.
+•	PO dispatch date.
+•	Expected delivery date.
+•	Material availability date.
+•	Production start date.
+Example:
+Material required on Friday.
+Supplier planning lead time = 3 working days.
+The system should calculate the latest feasible order date based on the supplier calendar and cut-off time.
+11.8 Supplier Performance
+KPIs:
+•	Average Lead Time.
+•	Planning Lead Time.
+•	On-Time Delivery Percentage.
+•	Late Delivery Count.
+•	Average Delivery Delay.
+•	Partial Delivery Frequency.
+•	Supplier Reliability.
+On-Time Delivery % = On-Time Deliveries / Eligible Deliveries × 100.
+11.9 Lead Time Alerts
+•	Expected delivery approaching.
+•	Supplier delivery overdue.
+•	Supplier lead time increasing.
+•	Critical stock shortage predicted.
+•	Material delayed.
+•	Production at risk.
+•	Immediate purchasing action required.
+11.10 Safety Stock Calculation
+Basic method:
+Safety Stock = Average Daily Demand × Additional Buffer Days.
+Advanced methods may use demand and lead-time variability.
+The owner must be able to configure the method.
+________________________________________
+12. PURCHASE REQUISITION MANAGEMENT
+12.1 Purpose
+Create internal purchase requests before ordering materials from suppliers.
+12.2 PR Sources
+•	Reorder Point Planning.
+•	MRP.
+•	Manual Requests.
+•	Production Requirements.
+•	Forecasted Demand.
+12.3 PR Fields
+•	PR Number.
+•	Request Date.
+•	Requesting User.
+•	Branch.
+•	Material.
+•	Quantity.
+•	Unit.
+•	Required Delivery Date.
+•	Preferred Supplier.
+•	Estimated Price.
+•	Estimated Total.
+•	Priority.
+•	Request Reason.
+•	Approval Status.
+12.4 PR Status
+•	Draft.
+•	Submitted.
+•	Pending Approval.
+•	Approved.
+•	Rejected.
+•	Partially Converted.
+•	Converted to PO.
+•	Closed.
+12.5 Approval Workflow
+Configure approvals according to:
+•	Purchase value.
+•	Material category.
+•	Branch.
+•	Employee role.
+•	Emergency status.
+________________________________________
+13. PURCHASE ORDER MANAGEMENT
+13.1 Purpose
+Create and manage supplier purchase orders.
+13.2 PO Sources
+•	Approved PR.
+•	Reorder Point Planning.
+•	MRP.
+•	Manual Purchasing.
+13.3 PO Header
+•	PO Number.
+•	Supplier.
+•	Purchase Date.
+•	Dispatch Date.
+•	Expected Delivery Date.
+•	Delivery Address.
+•	Branch.
+•	Currency.
+•	Payment Terms.
+•	Tax.
+•	Approval Status.
+•	Created By.
+•	Approved By.
+13.4 PO Line Items
+•	Material ID.
+•	Material Name.
+•	Ordered Quantity.
+•	Unit.
+•	Unit Price.
+•	Discount.
+•	Tax.
+•	Line Total.
+•	Expected Delivery Date.
+13.5 PO Workflow
+1.	Create PO.
+2.	Select supplier.
+3.	Add materials.
+4.	Retrieve latest supplier prices.
+5.	Calculate totals.
+6.	Submit for approval.
+7.	Approve.
+8.	Generate PDF.
+9.	Send to supplier.
+10.	Record supplier confirmation.
+11.	Track delivery.
+12.	Receive goods through GRN.
+13.	Match supplier invoice.
+14.	Close PO.
+13.6 PO Status
+•	Draft.
+•	Pending Approval.
+•	Approved.
+•	Sent.
+•	Supplier Confirmed.
+•	Partially Received.
+•	Fully Received.
+•	Partially Invoiced.
+•	Fully Invoiced.
+•	Closed.
+•	Cancelled.
+13.7 PO Controls
+•	Duplicate prevention.
+•	Price change tracking.
+•	Quantity change tracking.
+•	PO amendments.
+•	Cancellation reasons.
+•	Receiving tolerances.
+•	Approval controls.
+13.8 Supplier Communication
+Support:
+•	PDF generation.
+•	Email.
+•	WhatsApp Business integration.
+•	Manual supplier confirmation.
+________________________________________
+14. GOODS RECEIPT NOTE (GRN)
+14.1 Purpose
+Record goods physically received from suppliers.
+Inventory must not increase merely because a PO is created.
+14.2 GRN Fields
+•	GRN Number.
+•	PO Number.
+•	Supplier.
+•	Receipt Date and Time.
+•	Received By.
+•	Material.
+•	Ordered Quantity.
+•	Previously Received Quantity.
+•	Current Received Quantity.
+•	Accepted Quantity.
+•	Rejected Quantity.
+•	Damaged Quantity.
+•	Batch Number.
+•	Manufacturing Date.
+•	Expiry Date.
+•	Storage Location.
+•	Inspection Result.
+•	Notes.
+14.3 GRN Workflow
+1.	Select PO.
+2.	Retrieve PO details.
+3.	Verify supplier.
+4.	Inspect goods.
+5.	Enter actual quantities.
+6.	Record accepted and rejected quantities.
+7.	Record batch information.
+8.	Record expiry information.
+9.	Select storage location.
+10.	Submit GRN.
+11.	Approve where required.
+12.	Update stock.
+13.	Update PO status.
+14.4 Partial GRN
+Example:
+PO quantity = 50 kg.
+First receipt = 30 kg.
+Remaining = 20 kg.
+The system must:
+•	Record 30 kg in the first GRN.
+•	Update accepted stock by 30 kg.
+•	Set PO status to Partially Received.
+•	Keep 20 kg outstanding.
+•	Allow another GRN.
+14.5 Quality Inspection
+Support:
+•	Quantity inspection.
+•	Packaging inspection.
+•	Temperature checks for applicable perishables.
+•	Expiry inspection.
+•	Quality acceptance.
+•	Rejection reasons.
+Rejected materials must remain unavailable until authorized resolution.
+14.6 GRN Accounting
+An approved GRN must update inventory and the relevant accounting or goods-received-not-invoiced clearing records.
+________________________________________
+15. SUPPLIER MANAGEMENT
+15.1 Supplier Master
+Fields:
+•	Supplier ID.
+•	Supplier Name.
+•	Contact Person.
+•	Phone.
+•	Email.
+•	Address.
+•	Tax Information.
+•	Payment Terms.
+•	Bank Details.
+•	Supplied Materials.
+•	Standard Lead Time.
+•	Planning Lead Time.
+•	Supplier Status.
+15.2 Supplier Evaluation
+Track:
+•	Purchase Price.
+•	Delivery Reliability.
+•	Product Quality.
+•	Rejection Rate.
+•	Average Lead Time.
+•	Payment History.
+•	Invoice Accuracy.
+15.3 Supplier Comparison
+Allow comparisons by:
+•	Material.
+•	Price.
+•	Delivery time.
+•	Reliability.
+•	Quality.
+•	Payment terms.
+The system may recommend the best supplier but must not select a supplier solely on price.
+________________________________________
+16. SUPPLIER INVOICE MANAGEMENT
+16.1 Purpose
+Record invoices received from suppliers and associate them with purchase and receiving transactions.
+16.2 Invoice Fields
+•	Supplier Invoice Number.
+•	Supplier.
+•	Invoice Date.
+•	Due Date.
+•	Linked PO.
+•	Linked GRN.
+•	Subtotal.
+•	Tax.
+•	Discount.
+•	Additional Charges.
+•	Total Payable.
+•	Attachment.
+•	Invoice Status.
+16.3 Invoice Status
+•	Draft.
+•	Submitted.
+•	Pending Matching.
+•	Matched.
+•	Exception.
+•	Pending Approval.
+•	Approved.
+•	Partially Paid.
+•	Fully Paid.
+•	Overdue.
+•	Cancelled.
+________________________________________
+17. THREE-WAY MATCHING
+17.1 Purpose
+Implement enterprise-style invoice verification.
+Compare:
+1.	Purchase Order.
+2.	Goods Receipt Note.
+3.	Supplier Invoice.
+17.2 Example
+Item	PO	GRN	Invoice
+Chicken	50 kg	50 kg	50 kg
+Unit Price	900	900	900
+Total	45,000	45,000	45,000
+This invoice matches.
+17.3 Exception Handling
+Example:
+•	PO: 50 kg.
+•	Accepted GRN: 45 kg.
+•	Invoice: 50 kg.
+Flag a quantity discrepancy.
+The system must support configurable:
+•	Price tolerances.
+•	Quantity tolerances.
+•	Tax tolerances.
+•	Additional charge tolerances.
+Unmatched amounts must not be approved for payment without authorized resolution.
+________________________________________
+18. ACCOUNTS PAYABLE AND SUPPLIER PAYMENTS
+18.1 Purpose
+Track all supplier financial obligations.
+18.2 Supplier Outstanding Balance
+Display:
+•	Total Purchases.
+•	Total Invoiced.
+•	Total Paid.
+•	Outstanding Balance.
+•	Overdue Balance.
+•	Upcoming Payments.
+•	Last Payment Date.
+18.3 Payment Methods
+•	Cash.
+•	Bank Transfer.
+•	Cheque.
+•	Digital Payment.
+•	Other Configurable Methods.
+18.4 Payment Fields
+•	Payment ID.
+•	Supplier.
+•	Invoice.
+•	Payment Date.
+•	Amount.
+•	Method.
+•	Cash or Bank Account.
+•	Transaction Reference.
+•	Created By.
+•	Approved By.
+•	Attachment.
+•	Notes.
+18.5 Partial Payment
+Example:
+Invoice = Rs. 50,000.
+First Payment = Rs. 20,000.
+Outstanding = Rs. 30,000.
+The invoice status becomes Partially Paid.
+Support multiple payments and payment allocations.
+18.6 Payment Dashboard
+Display:
+•	Total Outstanding.
+•	Due Today.
+•	Due This Week.
+•	Overdue.
+•	Paid This Month.
+•	Upcoming Payments.
+18.7 Aging Analysis
+Provide:
+•	Current.
+•	1–30 Days Overdue.
+•	31–60 Days.
+•	61–90 Days.
+•	More Than 90 Days.
+Aging must be calculated from invoice due dates.
+18.8 Payment Calendar
+Display payment obligations and overdue invoices.
+18.9 Payment Approval
+Implement configurable financial approval limits.
+18.10 Accounting
+Invoice approval:
+Debit Inventory, Expense or Applicable Asset Account.
+Debit Recoverable Tax where applicable.
+Credit Accounts Payable.
+Payment:
+Debit Accounts Payable.
+Credit Cash or Bank.
+All postings must be balanced and traceable.
+________________________________________
+19. EXCEL AND CSV IMPORT CENTER
+19.1 Purpose
+Provide one centralized bulk upload facility.
+19.2 Supported Files
+•	XLSX.
+•	XLS where supported.
+•	CSV.
+19.3 Import Categories
+•	Products.
+•	Categories.
+•	Materials.
+•	Inventory Opening Balances.
+•	Stock Adjustments.
+•	Suppliers.
+•	Supplier Catalogs.
+•	Purchase Prices.
+•	BOMs.
+•	BOM Components.
+•	Customers.
+•	Employees.
+•	Expenses.
+•	Historical Sales.
+•	Historical Purchase Records, subject to migration rules.
+19.4 Import Workflow
+1.	Select import type.
+2.	Download template.
+3.	Upload file.
+4.	Map columns.
+5.	Validate data.
+6.	Preview records.
+7.	Display errors.
+8.	Confirm import.
+9.	Process records.
+10.	Generate summary.
+19.5 Validation
+Check:
+•	Required fields.
+•	Numeric values.
+•	Date formats.
+•	Units.
+•	Duplicate records.
+•	Missing references.
+•	Invalid product IDs.
+•	Supplier references.
+•	BOM component references.
+19.6 Duplicate Handling
+Support:
+•	Skip.
+•	Update.
+•	Reject.
+•	Manual resolution.
+Financial and posted inventory transactions must never be silently overwritten.
+19.7 Import History
+Maintain:
+•	Import ID.
+•	Filename.
+•	Import Type.
+•	Uploaded By.
+•	Upload Date.
+•	Total Rows.
+•	Successful Rows.
+•	Failed Rows.
+•	Status.
+•	Error Report.
+19.8 Excel Security
+•	File type validation.
+•	File size limits.
+•	Malicious content checks.
+•	Macro execution prohibited.
+•	Access permissions.
+•	Import audit history.
+________________________________________
+20. BILL OF MATERIALS (BOM)
+20.1 Purpose
+Create structured material recipes for every restaurant product.
+20.2 BOM Header
+•	BOM ID.
+•	BOM Name.
+•	Finished Product.
+•	Output Quantity.
+•	Base Unit.
+•	Version.
+•	Effective From.
+•	Effective To.
+•	Status.
+•	Created By.
+•	Approved By.
+20.3 BOM Components
+Example:
+Chicken Burger – One Unit.
+Ingredient	Quantity	Unit
+Chicken Fillet	150	g
+Burger Bun	1	Piece
+Cheese	1	Slice
+Sauce	20	g
+Lettuce	15	g
+Packaging	1	Piece
+20.4 BOM Types
+Single-Level BOM
+Finished product directly references ingredients.
+Multi-Level BOM
+Finished product references semi-finished products.
+Example:
+Chicken Burger → Marinated Chicken → Raw Chicken + Marinade.
+20.5 BOM Versioning
+Support:
+•	Multiple versions.
+•	Effective dates.
+•	Recipe approval.
+•	Historical versions.
+•	Version comparison.
+•	Change history.
+Historical production must preserve the BOM version used at execution.
+20.6 BOM Costing
+Automatically calculate:
+•	Material Cost.
+•	Packaging Cost.
+•	Total BOM Cost.
+•	Cost per Finished Unit.
+•	Expected Yield.
+•	Production Cost.
+20.7 BOM Approval
+Only authorized users can activate production recipe changes.
+________________________________________
+21. RECIPE MANAGEMENT
+Recipes must provide the operational preparation instructions associated with BOMs.
+Support:
+•	Recipe Name.
+•	Product.
+•	Ingredient List.
+•	Preparation Steps.
+•	Cooking Temperature.
+•	Cooking Time.
+•	Portion Size.
+•	Yield.
+•	Presentation Instructions.
+•	Storage Instructions.
+•	Allergen Information.
+BOM quantities must drive material requirements. Preparation instructions must be available to kitchen staff.
+________________________________________
+22. MATERIAL REQUIREMENTS PLANNING (MRP)
+22.1 Purpose
+Calculate material requirements from expected sales and production demand.
+22.2 MRP Inputs
+•	Sales Orders.
+•	Sales Forecasts.
+•	Planned Production.
+•	BOM Quantities.
+•	Available Inventory.
+•	Reserved Inventory.
+•	Safety Stock.
+•	Open Purchase Orders.
+•	Supplier Lead Time.
+•	Existing Production Orders.
+22.3 MRP Example
+Expected production:
+100 Chicken Burgers.
+50 Beef Burgers.
+Chicken Burger:
+•	Chicken: 150 g.
+•	Bun: 1 piece.
+Beef Burger:
+•	Beef: 120 g.
+•	Bun: 1 piece.
+Total Requirements:
+•	Chicken: 15 kg.
+•	Beef: 6 kg.
+•	Buns: 150 pieces.
+Available Stock:
+•	Chicken: 8 kg.
+•	Beef: 10 kg.
+•	Buns: 200 pieces.
+Net Shortages:
+•	Chicken: 7 kg.
+•	Beef: 0.
+•	Buns: 0.
+Additional safety stock and existing commitments must be considered.
+22.4 MRP Outputs
+•	Material Requirements.
+•	Shortage Reports.
+•	Planned Purchase Requisitions.
+•	Planned Production Orders.
+•	Material Reservation Requirements.
+•	Planned Order Dates.
+•	Expected Availability Dates.
+•	Exception Messages.
+22.5 MRP Execution
+Support:
+•	Manual execution.
+•	Daily scheduled execution.
+•	Recalculation after major demand changes.
+•	Recalculation after relevant inventory changes.
+Avoid duplicate planned orders for already-covered demand.
+________________________________________
+23. PRODUCTION PLANNING
+23.1 Purpose
+Plan restaurant production according to expected demand.
+23.2 Production Sources
+•	Manual Planning.
+•	MRP.
+•	Sales Demand.
+•	Forecasts.
+•	Batch Preparation Requirements.
+23.3 Planning Fields
+•	Production Plan ID.
+•	Product.
+•	Planned Quantity.
+•	Production Date.
+•	Start Time.
+•	Completion Time.
+•	Production Location.
+•	Assigned Employee.
+•	BOM Version.
+•	Material Requirements.
+•	Expected Cost.
+23.4 Production Planning Dashboard
+Display:
+•	Planned Production.
+•	Material Availability.
+•	Production Capacity.
+•	Production Priorities.
+•	Delayed Production.
+•	Upcoming Production.
+________________________________________
+24. PRODUCTION ORDERS
+24.1 Purpose
+Execute approved production requirements.
+24.2 Production Order Fields
+•	Production Order Number.
+•	Finished Product.
+•	BOM Version.
+•	Planned Quantity.
+•	Actual Quantity.
+•	Start Date.
+•	Completion Date.
+•	Production Location.
+•	Assigned Employee.
+•	Required Materials.
+•	Expected Cost.
+•	Actual Cost.
+•	Status.
+24.3 Production Status
+•	Planned.
+•	Released.
+•	Materials Reserved.
+•	In Progress.
+•	Partially Completed.
+•	Completed.
+•	Cancelled.
+•	Closed.
+24.4 Production Workflow
+1.	Create production order.
+2.	Select product.
+3.	Select BOM version.
+4.	Enter quantity.
+5.	Calculate requirements.
+6.	Check material availability.
+7.	Reserve materials.
+8.	Release order.
+9.	Start production.
+10.	Record consumption.
+11.	Record output.
+12.	Record wastage.
+13.	Complete production.
+14.	Update inventory.
+15.	Calculate variances.
+________________________________________
+25. MATERIAL CONSUMPTION AND BACKFLUSHING
+25.1 Purpose
+Track ingredients consumed during production.
+25.2 Consumption Methods
+Manual Consumption
+Employees record actual quantities.
+Backflush Consumption
+The system deducts BOM-defined quantities when production is confirmed.
+Support both methods by material and production process.
+25.3 Planned Versus Actual
+Example:
+Ingredient	Planned	Actual	Variance
+Chicken	15 kg	16 kg	+1 kg
+Sauce	2 kg	2.2 kg	+0.2 kg
+Buns	100	100	0
+25.4 Variance Reasons
+•	Portioning Error.
+•	Spillage.
+•	Cooking Loss.
+•	Preparation Error.
+•	Damaged Material.
+•	Incorrect BOM.
+•	Unrecorded Wastage.
+•	Other.
+________________________________________
+26. PRODUCTION OUTPUT AND YIELD
+26.1 Purpose
+Record finished quantities and actual production yield.
+Example:
+Planned Output = 100 Patties.
+Accepted Output = 96.
+Rejected Output = 4.
+Production Yield = 96%.
+Only accepted output should enter usable finished-goods inventory.
+26.2 Output Fields
+•	Production Order.
+•	Finished Product.
+•	Planned Quantity.
+•	Actual Quantity.
+•	Accepted Quantity.
+•	Rejected Quantity.
+•	Production Date.
+•	Batch Number.
+•	Expiry Date.
+•	Recorded By.
+________________________________________
+27. PRODUCTION VARIANCE MANAGEMENT
+Track:
+•	Material Quantity Variance.
+•	Material Cost Variance.
+•	Yield Variance.
+•	Production Waste.
+•	Production Time Variance.
+Example:
+Planned chicken consumption = 15 kg.
+Actual chicken consumption = 16 kg.
+Variance = +1 kg.
+The system must calculate financial impact and identify recurring issues.
+Provide reports by:
+•	Product.
+•	Production Order.
+•	Material.
+•	Date.
+•	Shift.
+•	Branch.
+________________________________________
+28. BATCH AND EXPIRY MANAGEMENT
+28.1 Batch Tracking
+Maintain:
+•	Batch ID.
+•	Material.
+•	Supplier.
+•	GRN.
+•	Production Date.
+•	Expiry Date.
+•	Quantity.
+•	Remaining Quantity.
+•	Storage Location.
+•	Quality Status.
+28.2 Expiry Management
+Support:
+•	Expiry Notifications.
+•	Near-Expiry Reports.
+•	Expired Stock Blocking.
+•	Batch Quarantine.
+•	Batch Recall.
+•	FEFO Stock Picking.
+FEFO means First Expired, First Out.
+________________________________________
+29. SEMI-FINISHED AND FINISHED GOODS
+Support intermediate products such as:
+•	Marinated Chicken.
+•	Burger Patties.
+•	Prepared Sauces.
+•	Pizza Dough.
+•	Cut Vegetables.
+•	Prepared Fillings.
+Allow multi-level BOM production.
+Maintain production batches, remaining quantities and expiry information.
+________________________________________
+30. PRODUCT COSTING
+30.1 Cost Components
+•	Raw Material Cost.
+•	Packaging Cost.
+•	Direct Labor Allocation.
+•	Production Overhead Allocation.
+•	Other Configurable Costs.
+30.2 Costing Reports
+•	Product Cost.
+•	Recipe Cost.
+•	Production Order Cost.
+•	Actual Versus Standard Cost.
+•	Product Contribution Margin.
+•	Gross Profit by Product.
+Example:
+Selling Price = Rs. 500.
+Recipe Cost = Rs. 180.
+Gross Product Contribution Before Other Expenses = Rs. 320.
+Do not label this contribution as final net profit.
+________________________________________
+31. FINANCIAL ACCOUNTING
+Implement:
+•	Chart of Accounts.
+•	General Ledger.
+•	Journal Entries.
+•	Accounts Payable.
+•	Accounts Receivable where applicable.
+•	Cash and Bank Accounts.
+•	Expense Accounts.
+•	Tax Accounts.
+•	Financial Statements.
+•	Reconciliation.
+Financial records must be linked to originating transactions.
+Posted financial records must not be silently edited or deleted. Use controlled reversal and correction entries.
+________________________________________
+32. CASH AND BANK MANAGEMENT
+Support:
+•	Opening Balance.
+•	Cash Sales.
+•	Cash Expenses.
+•	Supplier Payments.
+•	Refunds.
+•	Bank Deposits.
+•	Withdrawals.
+•	Closing Balance.
+•	Cash Variance.
+•	Bank Reconciliation.
+________________________________________
+33. EXPENSE MANAGEMENT
+Track:
+•	Rent.
+•	Electricity.
+•	Gas.
+•	Water.
+•	Salaries.
+•	Maintenance.
+•	Delivery Charges.
+•	Packaging.
+•	Marketing.
+•	Other Operating Expenses.
+Support:
+•	Expense Categories.
+•	Amount.
+•	Date.
+•	Vendor.
+•	Attachment.
+•	Approval.
+•	Payment Method.
+•	Accounting Entry.
+________________________________________
+34. EMPLOYEE MANAGEMENT
+Support:
+•	Employee Profiles.
+•	Attendance.
+•	Clock In.
+•	Clock Out.
+•	Shift Scheduling.
+•	Leave.
+•	Salary.
+•	Authorized Deductions.
+•	Employee Roles.
+•	Operational Reports.
+Employee permissions must be controlled by role.
+________________________________________
+35. KITCHEN DISPLAY SYSTEM
+Support:
+•	Automatic Order Display.
+•	Preparation Status.
+•	Preparation Timer.
+•	Order Priority.
+•	Delayed Order Alerts.
+•	Completed Order Notifications.
+•	Average Preparation Time.
+•	Kitchen Performance.
+________________________________________
+36. CUSTOMER RELATIONSHIP MANAGEMENT
+Support:
+•	Customer Profiles.
+•	Purchase History.
+•	Loyalty Points.
+•	Rewards.
+•	Customer Feedback.
+•	Promotional Campaigns.
+•	Customer Segmentation.
+•	Repeat Purchase Analytics.
+________________________________________
+37. BUSINESS INTELLIGENCE
+Provide reports for:
+Sales
+•	Daily Sales.
+•	Weekly Sales.
+•	Monthly Sales.
+•	Product Performance.
+•	Category Performance.
+Inventory
+•	Stock Valuation.
+•	Inventory Turnover.
+•	Low Stock.
+•	Wastage.
+•	Expiry.
+Procurement
+•	Supplier Prices.
+•	Purchasing Trends.
+•	Lead Time.
+•	Delivery Reliability.
+•	Purchase Orders.
+Production
+•	Production Cost.
+•	Material Consumption.
+•	Yield.
+•	Variance.
+•	Waste.
+Finance
+•	Profit and Loss.
+•	Cash Flow.
+•	Accounts Payable Aging.
+•	Expenses.
+•	Supplier Balances.
+All reports must support date filters and export to Excel or
+
