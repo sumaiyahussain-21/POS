@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   calculateMovingWeightedAverageCost,
+  calculatePoTotalAmount,
   calculateProductCosting,
   calculateProductionYieldAndVariance,
   calculateReorderPoint,
   calculateStockPosition,
+  calculateSupplierInvoiceTotals,
   computeApAgingBuckets,
   computeFinancialPnl,
   evaluateThreeWayMatch,
@@ -15,9 +17,10 @@ import {
 import { createInitialState } from "../data/seedData.js";
 import { INITIAL_ERP_STATE } from "../data/erpSeedData.js";
 const INITIAL_BITEFLOW_STATE = createInitialState();
-test("calculateReorderPoint follows (Avg Daily * Lead Time) + Safety Stock", () => {
-  assert.equal(calculateReorderPoint(6.5, 1, 3.5), 10);
-  assert.equal(calculateReorderPoint(4.5, 2, 11), 20);
+test("calculateReorderPoint follows Safety Buffer Value × Lead Time (Days) × Average Daily Usage", () => {
+  assert.equal(calculateReorderPoint(5, 1, 2.0), 10);
+  assert.equal(calculateReorderPoint(6, 2, 1.5), 18);
+  assert.equal(calculateReorderPoint(4, 2, 1.25), 10);
 });
 test("calculateStockPosition computes available and projected stock accurately", () => {
   const res = calculateStockPosition({
@@ -167,3 +170,37 @@ test("PR and PO unit price/quantity minus & plus adjustments recalculate totals 
   assert.equal(loweredPo.unitPricePkr, samplePo.unitPricePkr - 50);
   assert.equal(loweredPo.totalPkr, Math.round(loweredPo.orderedQuantity * loweredPo.unitPricePkr));
 });
+test("calculatePoTotalAmount sums clean PO line Net Prices without tax or discount", () => {
+  const total = calculatePoTotalAmount([
+    { materialName: "Chicken Fillets", quantity: 20, unit: "kg", netPricePkr: 17600 },
+    { materialName: "Brioche Burger Buns", quantity: 100, unit: "pcs", netPricePkr: 5500 }
+  ]);
+  assert.equal(total, 23100);
+});
+test("calculateSupplierInvoiceTotals computes Subtotal - Discount + Tax = Final Bill accurately", () => {
+  // Flat discount + percent tax: 20,000 - 2,000 = 18,000; 10% tax = 1,800; final = 19,800
+  const res1 = calculateSupplierInvoiceTotals({
+    subtotalPkr: 20000,
+    discountType: "flat",
+    discountValue: 2000,
+    taxType: "percent",
+    taxValue: 10
+  });
+  assert.equal(res1.discountPkr, 2000);
+  assert.equal(res1.taxableAmountPkr, 18000);
+  assert.equal(res1.taxPkr, 1800);
+  assert.equal(res1.finalBillPkr, 19800);
+
+  // Percent discount + flat tax: 10,000 - 15% (1,500) = 8,500; + 750 tax = 9,250
+  const res2 = calculateSupplierInvoiceTotals({
+    subtotalPkr: 10000,
+    discountType: "percent",
+    discountValue: 15,
+    taxType: "flat",
+    taxValue: 750
+  });
+  assert.equal(res2.discountPkr, 1500);
+  assert.equal(res2.taxPkr, 750);
+  assert.equal(res2.finalBillPkr, 9250);
+});
+

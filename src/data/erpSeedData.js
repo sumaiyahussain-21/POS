@@ -1,680 +1,48 @@
-const INITIAL_ERP_STATE = {
-  openingCashPkr: 145e3,
-  openingBankPkr: 68e4,
-  planningMeta: {
-    "inv-chicken": {
-      inventoryItemId: "inv-chicken",
-      avgDailyConsumption: 6.5,
-      planningLeadTimeDays: 1,
-      safetyStock: 3.5,
-      reservedStock: 1.5,
-      blockedStock: 0,
-      moq: 20,
-      storageLocation: "Cold Storage",
-      locationBreakdown: { "Dry Store": 0, "Cold Storage": 3.0, "Kitchen Line": 1.2 },
-      avgUnitCostPkr: 880,
-      onTimeDeliveryPct: 96
-    },
-    "inv-maida": {
-      inventoryItemId: "inv-maida",
-      avgDailyConsumption: 4.5,
-      planningLeadTimeDays: 2,
-      safetyStock: 11,
-      reservedStock: 2,
-      blockedStock: 0,
-      moq: 25,
-      storageLocation: "Dry Store",
-      locationBreakdown: { "Dry Store": 14, "Cold Storage": 0, "Kitchen Line": 4 },
-      avgUnitCostPkr: 175,
-      onTimeDeliveryPct: 92
-    },
-    "inv-buns": {
-      inventoryItemId: "inv-buns",
-      avgDailyConsumption: 55,
-      planningLeadTimeDays: 1,
-      safetyStock: 25,
-      reservedStock: 12,
-      blockedStock: 0,
-      moq: 60,
-      storageLocation: "Dry Store",
-      locationBreakdown: { "Dry Store": 60, "Cold Storage": 0, "Kitchen Line": 26 },
-      avgUnitCostPkr: 44,
-      onTimeDeliveryPct: 99
-    },
-    "inv-cheese": {
-      inventoryItemId: "inv-cheese",
-      avgDailyConsumption: 45,
-      planningLeadTimeDays: 2,
-      safetyStock: 20,
-      reservedStock: 10,
-      blockedStock: 0,
-      moq: 50,
-      storageLocation: "Cold Storage",
-      locationBreakdown: { "Dry Store": 0, "Cold Storage": 54, "Kitchen Line": 20 },
-      avgUnitCostPkr: 54,
-      onTimeDeliveryPct: 94
-    },
-    "inv-fries": {
-      inventoryItemId: "inv-fries",
-      avgDailyConsumption: 8,
-      planningLeadTimeDays: 2,
-      safetyStock: 6,
-      reservedStock: 3,
-      blockedStock: 0,
-      moq: 15,
-      storageLocation: "Cold Storage",
-      locationBreakdown: { "Dry Store": 0, "Cold Storage": 22.5, "Kitchen Line": 6 },
-      avgUnitCostPkr: 375,
-      onTimeDeliveryPct: 95
-    },
-    "inv-sauce": {
-      inventoryItemId: "inv-sauce",
-      avgDailyConsumption: 2,
-      planningLeadTimeDays: 2,
-      safetyStock: 4,
-      reservedStock: 1,
-      blockedStock: 0,
-      moq: 10,
-      storageLocation: "Cold Storage",
-      locationBreakdown: { "Dry Store": 4.5, "Cold Storage": 7, "Kitchen Line": 3 },
-      avgUnitCostPkr: 415,
-      onTimeDeliveryPct: 94
-    },
-    "inv-drinks": {
-      inventoryItemId: "inv-drinks",
-      avgDailyConsumption: 35,
-      planningLeadTimeDays: 1,
-      safetyStock: 20,
-      reservedStock: 8,
-      blockedStock: 0,
-      moq: 48,
-      storageLocation: "Cold Storage",
-      locationBreakdown: { "Dry Store": 24, "Cold Storage": 56, "Kitchen Line": 12 },
-      avgUnitCostPkr: 95,
-      onTimeDeliveryPct: 98
-    }
-  },
-  uomRules: [
-    { id: "uom-1", inventoryItemId: "inv-chicken", materialName: "Chicken Fillets", purchaseUnit: "Carton (10 kg)", purchaseToStorageFactor: 10, storageUnit: "kg", recipeUnit: "g", storageToRecipeFactor: 1000 },
-    { id: "uom-2", inventoryItemId: "inv-maida", materialName: "Special Flour / Maida", purchaseUnit: "Sack (25 kg)", purchaseToStorageFactor: 25, storageUnit: "kg", recipeUnit: "g", storageToRecipeFactor: 1000 },
-    { id: "uom-3", inventoryItemId: "inv-buns", materialName: "Brioche Burger Buns", purchaseUnit: "Tray (24 pcs)", purchaseToStorageFactor: 24, storageUnit: "pcs", recipeUnit: "pcs", storageToRecipeFactor: 1 },
-    { id: "uom-4", inventoryItemId: "inv-cheese", materialName: "Cheddar Cheese Slices", purchaseUnit: "Block Pack (48 pcs)", purchaseToStorageFactor: 48, storageUnit: "pcs", recipeUnit: "slice", storageToRecipeFactor: 1 },
-    { id: "uom-5", inventoryItemId: "inv-fries", materialName: "Golden French Fries", purchaseUnit: "Case (12.5 kg)", purchaseToStorageFactor: 12.5, storageUnit: "kg", recipeUnit: "g", storageToRecipeFactor: 1000 },
-    { id: "uom-6", inventoryItemId: "inv-sauce", materialName: "Special BiteFlow Sauce", purchaseUnit: "Case (12 bottles)", purchaseToStorageFactor: 12, storageUnit: "bottles", recipeUnit: "ml", storageToRecipeFactor: 500 },
-    { id: "uom-7", inventoryItemId: "inv-drinks", materialName: "Chilled Beverages", purchaseUnit: "Crate (24 cans)", purchaseToStorageFactor: 24, storageUnit: "cans", recipeUnit: "can", storageToRecipeFactor: 1 }
-  ],
-  subAssemblies: [
-    {
-      id: "sub-marinated-zinger",
-      name: "Marinated Spicy Zinger Fillet (10-fillet batch)",
-      yieldQty: 10,
-      yieldUnit: "fillets",
-      station: "Fryer & Grill",
-      prepTimeMins: 25,
-      components: [
-        { inventoryItemId: "inv-chicken", quantity: 1.5 },
-        { inventoryItemId: "inv-maida", quantity: 0.3 },
-        { inventoryItemId: "inv-sauce", quantity: 0.25 }
-      ]
-    },
-    {
-      id: "sub-house-glaze",
-      name: "BiteFlow Signature Ember Glaze (5-bottle batch)",
-      yieldQty: 5,
-      yieldUnit: "bottles",
-      station: "Burger Assembly",
-      prepTimeMins: 15,
-      components: [
-        { inventoryItemId: "inv-sauce", quantity: 4.5 },
-        { inventoryItemId: "inv-maida", quantity: 0.1 }
-      ]
-    }
-  ],
-  modifiers: [
-    { id: "mod-extra-cheese", name: "Extra Aged Cheddar Slice", pricePkr: 90, category: "Burgers", inventoryItemId: "inv-cheese", deductQty: 1, active: true },
-    { id: "mod-garlic-dip", name: "House Garlic Mayo Dip", pricePkr: 70, category: "All", inventoryItemId: "inv-sauce", deductQty: 0.08, active: true },
-    { id: "mod-extra-patty", name: "Add Crispy Chicken Fillet", pricePkr: 260, category: "Burgers", inventoryItemId: "inv-chicken", deductQty: 0.15, active: true },
-    { id: "mod-combo-upgrade", name: "Make it a Combo (Fries + Cola)", pricePkr: 290, category: "Burgers", inventoryItemId: "inv-drinks", deductQty: 1, active: true },
-    { id: "mod-masala-dust", name: "Extra Smoked Paprika Masala", pricePkr: 40, category: "Fries & Sides", inventoryItemId: "inv-maida", deductQty: 0.01, active: true }
-  ],
-  webMenuHiddenIds: [],
-  deliveryZones: [
-    { id: "zone-gulberg", name: "Gulberg I, II & III", feePkr: 100, freeAbovePkr: 1000, minOrderPkr: 400, etaMins: 20, active: true },
-    { id: "zone-model-town", name: "Model Town & Garden Town", feePkr: 150, freeAbovePkr: 1200, minOrderPkr: 500, etaMins: 28, active: true },
-    { id: "zone-dha", name: "DHA Phases 1 – 6", feePkr: 180, freeAbovePkr: 1500, minOrderPkr: 600, etaMins: 32, active: true },
-    { id: "zone-johar", name: "Johar Town & Faisal Town", feePkr: 200, freeAbovePkr: 1800, minOrderPkr: 700, etaMins: 38, active: true },
-    { id: "zone-cantt", name: "Lahore Cantt & Cavalry Ground", feePkr: 150, freeAbovePkr: 1200, minOrderPkr: 500, etaMins: 25, active: true }
-  ],
-  pickupSlots: [
-    { id: "slot-asap", label: "ASAP (12–15 mins)", maxOrders: 15, bookedOrders: 3, active: true },
-    { id: "slot-lunch", label: "1:00 PM – 1:30 PM", maxOrders: 12, bookedOrders: 2, active: true },
-    { id: "slot-tea", label: "5:00 PM – 5:30 PM", maxOrders: 12, bookedOrders: 1, active: true },
-    { id: "slot-dinner1", label: "7:30 PM – 8:00 PM", maxOrders: 20, bookedOrders: 6, active: true },
-    { id: "slot-dinner2", label: "9:00 PM – 9:30 PM", maxOrders: 20, bookedOrders: 4, active: true },
-    { id: "slot-late", label: "11:00 PM – 11:30 PM", maxOrders: 15, bookedOrders: 1, active: true }
-  ],
-  promoCodes: [
-    { id: "promo-1", code: "BITE15", description: "15% off orders above PKR 1,000", type: "Percent", value: 15, minOrderPkr: 1000, expiresAt: "2026-12-31", usageCount: 24, active: true },
-    { id: "promo-2", code: "ZINGER200", description: "Flat PKR 200 off Crispy Box Deals", type: "Fixed", value: 200, minOrderPkr: 1200, expiresAt: "2026-12-31", usageCount: 18, active: true },
-    { id: "promo-3", code: "FREEDEL", description: "Free delivery on any zone", type: "FreeDelivery", value: 0, minOrderPkr: 500, expiresAt: "2026-12-31", usageCount: 11, active: true },
-    { id: "promo-4", code: "OFFPEAK20", description: "20% off afternoon snack hours (2PM-5PM)", type: "Percent", value: 20, minOrderPkr: 800, expiresAt: "2026-12-31", usageCount: 7, active: true }
-  ],
-  loyaltySettings: {
-    enabled: true,
-    earnPerPkr: 50,
-    pointValuePkr: 2,
-    minRedeemPoints: 50,
-    silverThresholdPts: 250,
-    goldThresholdPts: 500
-  },
-  supplierMappings: [
-    { id: "map-1", supplierId: "sup-punjab-poultry", inventoryItemId: "inv-chicken", contractedPricePkr: 880, leadTimeDays: 1, moq: 20, preferred: true },
-    { id: "map-2", supplierId: "sup-millers-maida", inventoryItemId: "inv-maida", contractedPricePkr: 175, leadTimeDays: 2, moq: 25, preferred: true },
-    { id: "map-3", supplierId: "sup-artisan-bakers", inventoryItemId: "inv-buns", contractedPricePkr: 44, leadTimeDays: 1, moq: 60, preferred: true },
-    { id: "map-4", supplierId: "sup-dairy-craft", inventoryItemId: "inv-cheese", contractedPricePkr: 54, leadTimeDays: 2, moq: 50, preferred: true },
-    { id: "map-5", supplierId: "sup-metro-cold", inventoryItemId: "inv-fries", contractedPricePkr: 375, leadTimeDays: 2, moq: 15, preferred: true },
-    { id: "map-6", supplierId: "sup-dairy-craft", inventoryItemId: "inv-sauce", contractedPricePkr: 415, leadTimeDays: 2, moq: 10, preferred: true },
-    { id: "map-7", supplierId: "sup-metro-cold", inventoryItemId: "inv-drinks", contractedPricePkr: 95, leadTimeDays: 1, moq: 48, preferred: true }
-  ],
-  autoPoConfig: {
-    enabled: true,
-    mode: "draft_approval",
-    consolidateBySupplier: true,
-    dispatchWhatsApp: true,
-    dispatchEmail: false,
-    lastRunAt: "2026-12-06T09:00:00.000Z",
-    logs: [
-      {
-        id: "apolog-1",
-        timestamp: "2026-12-06T09:00:00.000Z",
-        trigger: "ROP Threshold Scan",
-        mode: "draft_approval",
-        poNumber: "PO-261103",
-        materialName: "Chicken Fillets",
-        quantity: 20,
-        status: "Draft Pending Approval"
-      }
-    ]
-  },
-  salesInvoices: [
-    { id: "sinv-2045", invoiceNumber: "INV-2045", orderId: "ord-2045", orderNumber: "ORD-2045", customerName: "Ayesha Khan", channel: "Website", subtotalPkr: 2160, discountPkr: 0, taxPkr: 0, deliveryFeePkr: 0, totalPkr: 2160, paidPkr: 0, paymentMethod: "Cash on Delivery", status: "Unpaid", issuedAt: "2026-12-06T11:30:00.000Z" },
-    { id: "sinv-2044", invoiceNumber: "INV-2044", orderId: "ord-2044", orderNumber: "ORD-2044", customerName: "Hamza Tariq", channel: "Website", subtotalPkr: 3270, discountPkr: 0, taxPkr: 0, deliveryFeePkr: 0, totalPkr: 3270, paidPkr: 3270, paymentMethod: "Card", status: "Paid", issuedAt: "2026-12-06T11:10:00.000Z" },
-    { id: "sinv-2043", invoiceNumber: "INV-2043", orderId: "ord-2043", orderNumber: "ORD-2043", customerName: "Walk-in Counter #4", channel: "POS (Dine-in)", subtotalPkr: 1800, discountPkr: 0, taxPkr: 0, deliveryFeePkr: 0, totalPkr: 1800, paidPkr: 1800, paymentMethod: "Cash", status: "Paid", issuedAt: "2026-12-06T11:45:00.000Z" },
-    { id: "sinv-2042", invoiceNumber: "INV-2042", orderId: "ord-2042", orderNumber: "ORD-2042", customerName: "Zainab Raza", channel: "Website", subtotalPkr: 2150, discountPkr: 0, taxPkr: 0, deliveryFeePkr: 0, totalPkr: 2150, paidPkr: 2150, paymentMethod: "Cash on Delivery", status: "Paid", issuedAt: "2026-12-06T10:40:00.000Z" }
-  ],
-  shifts: [
-    {
-      id: "shift-current",
-      shiftNumber: "SHF-261206-A",
-      cashierName: "Sana Malik",
-      openedAt: "2026-12-06T09:00:00.000Z",
-      closedAt: null,
-      status: "Open",
-      openingFloatPkr: 15000,
-      cashSalesPkr: 3950,
-      cardSalesPkr: 3270,
-      splitCashPkr: 0,
-      splitCardPkr: 0,
-      discountsPkr: 0,
-      taxCollectedPkr: 0,
-      ordersCount: 4,
-      expectedCashPkr: 18950,
-      actualCashPkr: null,
-      cashVariancePkr: 0,
-      notes: "Active day shift"
-    },
-    {
-      id: "shift-prev-1",
-      shiftNumber: "SHF-261205-B",
-      cashierName: "Sana Malik",
-      openedAt: "2026-12-05T16:00:00.000Z",
-      closedAt: "2026-12-06T00:15:00.000Z",
-      status: "Closed",
-      openingFloatPkr: 15000,
-      cashSalesPkr: 42800,
-      cardSalesPkr: 29400,
-      splitCashPkr: 3200,
-      splitCardPkr: 2800,
-      discountsPkr: 1450,
-      taxCollectedPkr: 6200,
-      ordersCount: 54,
-      expectedCashPkr: 61000,
-      actualCashPkr: 60650,
-      cashVariancePkr: -350,
-      notes: "Short PKR 350 during late rush change-making"
-    }
-  ],
-  pettyCashEntries: [
-    { id: "pc-1", date: "2026-12-06", type: "Out", description: "Ice bags & fresh mint leaves from local market", amountPkr: 850, by: "Bilal Khan" },
-    { id: "pc-2", date: "2026-12-05", type: "In", description: "Petty cash float replenishment from Safe", amountPkr: 10000, by: "Sumaiya (Admin)" },
-    { id: "pc-3", date: "2026-12-05", type: "Out", description: "Dishwashing detergent & kitchen gloves", amountPkr: 1650, by: "Usman Tariq" }
-  ],
-  stockTakes: [
-    {
-      id: "st-1",
-      reference: "STK-261204",
-      date: "2026-12-04",
-      location: "Cold Storage",
-      countedBy: "Usman Tariq",
-      itemsCounted: 4,
-      totalVarianceValuePkr: -640,
-      status: "Reconciled",
-      notes: "Minor freezer trim variance on chicken fillets"
-    }
-  ],
-  requisitions: [
-    {
-      id: "pr-1",
-      prNumber: "PR-261101",
-      inventoryItemId: "inv-chicken",
-      materialName: "Chicken Fillets",
-      quantity: 25,
-      unit: "kg",
-      estimatedUnitCostPkr: 880,
-      estimatedTotalPkr: 22e3,
-      preferredSupplierId: "sup-punjab-poultry",
-      preferredSupplierName: "Punjab Fresh Poultry Co.",
-      source: "Reorder Point",
-      priority: "Critical",
-      requiredDate: "2026-12-07",
-      status: "Pending Approval",
-      requestedBy: "Auto-ROP Engine",
-      createdAt: "2026-12-06T08:40:00.000Z"
-    },
-    {
-      id: "pr-2",
-      prNumber: "PR-261102",
-      inventoryItemId: "inv-maida",
-      materialName: "Special Flour / Maida",
-      quantity: 40,
-      unit: "kg",
-      estimatedUnitCostPkr: 175,
-      estimatedTotalPkr: 7e3,
-      preferredSupplierId: "sup-millers-maida",
-      preferredSupplierName: "Ravi Fine Flour & Dry Mills",
-      source: "MRP",
-      priority: "Urgent",
-      requiredDate: "2026-12-08",
-      status: "Approved",
-      requestedBy: "Ahmed Raza",
-      createdAt: "2026-12-06T09:15:00.000Z"
-    }
-  ],
-  purchaseOrders: [
-    {
-      id: "po-3",
-      poNumber: "PO-261103",
-      linkedPrNumber: "AUTO-ROP",
-      supplierId: "sup-punjab-poultry",
-      supplierName: "Punjab Fresh Poultry Co.",
-      inventoryItemId: "inv-chicken",
-      materialName: "Chicken Fillets",
-      orderedQuantity: 20,
-      receivedQuantity: 0,
-      unit: "kg",
-      unitPricePkr: 880,
-      totalPkr: 17600,
-      dispatchDate: "2026-12-06",
-      expectedDeliveryDate: "2026-12-07",
-      paymentTerms: "Net 7 Days",
-      status: "Draft (Pending Approval)",
-      autoGenerated: true,
-      createdBy: "Auto-PO Engine"
-    },
-    {
-      id: "po-1",
-      poNumber: "PO-261101",
-      linkedPrNumber: "Direct PO",
-      supplierId: "sup-punjab-poultry",
-      supplierName: "Punjab Fresh Poultry Co.",
-      inventoryItemId: "inv-chicken",
-      materialName: "Chicken Fillets",
-      orderedQuantity: 50,
-      receivedQuantity: 30,
-      unit: "kg",
-      unitPricePkr: 880,
-      totalPkr: 44e3,
-      dispatchDate: "2026-12-04",
-      expectedDeliveryDate: "2026-12-06",
-      paymentTerms: "Net 7 Days",
-      status: "Partially Received",
-      createdBy: "Sumaiya (Admin)"
-    },
-    {
-      id: "po-2",
-      poNumber: "PO-261102",
-      linkedPrNumber: "Direct PO",
-      supplierId: "sup-artisan-bakers",
-      supplierName: "Lahore Artisan Bakery",
-      inventoryItemId: "inv-buns",
-      materialName: "Brioche Burger Buns",
-      orderedQuantity: 100,
-      receivedQuantity: 100,
-      unit: "pcs",
-      unitPricePkr: 44,
-      totalPkr: 4400,
-      dispatchDate: "2026-12-05",
-      expectedDeliveryDate: "2026-12-06",
-      paymentTerms: "Cash on Delivery",
-      status: "Fully Received",
-      createdBy: "Sumaiya (Admin)"
-    }
-  ],
-  invoices: [
-    {
-      id: "inv-doc-1",
-      invoiceNumber: "SINV-8841",
-      supplierId: "sup-punjab-poultry",
-      supplierName: "Punjab Fresh Poultry Co.",
-      linkedPoNumber: "PO-261101",
-      linkedGrnNumber: "GRN-261101",
-      materialName: "Chicken Fillets",
-      poQuantity: 30,
-      grnAcceptedQuantity: 30,
-      invoiceQuantity: 30,
-      unit: "kg",
-      poUnitPricePkr: 880,
-      invoiceUnitPricePkr: 880,
-      subtotalPkr: 26400,
-      taxPkr: 0,
-      totalPayablePkr: 26400,
-      paidAmountPkr: 12e3,
-      invoiceDate: "2026-11-22",
-      dueDate: "2026-11-29",
-      matchStatus: "Matched",
-      status: "Partially Paid"
-    },
-    {
-      id: "inv-doc-2",
-      invoiceNumber: "SINV-8842",
-      supplierId: "sup-millers-maida",
-      supplierName: "Ravi Fine Flour & Dry Mills",
-      linkedPoNumber: "PO-261095",
-      linkedGrnNumber: "GRN-261102",
-      materialName: "Special Flour / Maida",
-      poQuantity: 50,
-      grnAcceptedQuantity: 45,
-      invoiceQuantity: 50,
-      unit: "kg",
-      poUnitPricePkr: 175,
-      invoiceUnitPricePkr: 175,
-      subtotalPkr: 8750,
-      taxPkr: 0,
-      totalPayablePkr: 8750,
-      paidAmountPkr: 0,
-      invoiceDate: "2026-11-10",
-      dueDate: "2026-11-17",
-      matchStatus: "Exception",
-      exceptionReason: "Qty variance: Invoice (50) \u2260 GRN Accepted (45)",
-      status: "Exception"
-    },
-    {
-      id: "inv-doc-3",
-      invoiceNumber: "SINV-8843",
-      supplierId: "sup-dairy-craft",
-      supplierName: "Crescent Dairy & Sauces",
-      linkedPoNumber: "PO-261097",
-      linkedGrnNumber: "GRN-261103",
-      materialName: "Cheddar Cheese Slices",
-      poQuantity: 100,
-      grnAcceptedQuantity: 100,
-      invoiceQuantity: 100,
-      unit: "pcs",
-      poUnitPricePkr: 54,
-      invoiceUnitPricePkr: 54,
-      subtotalPkr: 5400,
-      taxPkr: 540,
-      totalPayablePkr: 5940,
-      paidAmountPkr: 5940,
-      invoiceDate: "2026-11-24",
-      dueDate: "2026-12-01",
-      matchStatus: "Matched",
-      status: "Fully Paid"
-    }
-  ],
-  payments: [
-    {
-      id: "pay-1",
-      paymentNumber: "PAY-261101",
-      invoiceId: "inv-doc-1",
-      invoiceNumber: "SINV-8841",
-      supplierName: "Punjab Fresh Poultry Co.",
-      amountPkr: 12e3,
-      method: "Bank Transfer",
-      account: "Meezan Bank Main",
-      reference: "IBFT-992104",
-      paymentDate: "2026-11-25",
-      recordedBy: "Sumaiya (Admin)"
-    },
-    {
-      id: "pay-2",
-      paymentNumber: "PAY-261102",
-      invoiceId: "inv-doc-3",
-      invoiceNumber: "SINV-8843",
-      supplierName: "Crescent Dairy & Sauces",
-      amountPkr: 5940,
-      method: "Cash",
-      account: "Cash Drawer",
-      reference: "CASH-VCH-41",
-      paymentDate: "2026-11-26",
-      recordedBy: "Sumaiya (Admin)"
-    }
-  ],
-  batches: [
-    {
-      id: "bat-1",
-      batchNumber: "BCH-CHK-2612A",
-      inventoryItemId: "inv-chicken",
-      materialName: "Chicken Fillets",
-      supplierName: "Punjab Fresh Poultry Co.",
-      grnNumber: "GRN-261104",
-      quantity: 15,
-      remainingQuantity: 4.2,
-      unit: "kg",
-      storageLocation: "Cold Storage",
-      receivedDate: "2026-12-04",
-      expiryDate: "2026-12-08",
-      qualityStatus: "Near Expiry"
-    },
-    {
-      id: "bat-2",
-      batchNumber: "BCH-BUN-2612B",
-      inventoryItemId: "inv-buns",
-      materialName: "Brioche Burger Buns",
-      supplierName: "Lahore Artisan Bakery",
-      grnNumber: "GRN-261102",
-      quantity: 100,
-      remainingQuantity: 86,
-      unit: "pcs",
-      storageLocation: "Dry Store",
-      receivedDate: "2026-12-05",
-      expiryDate: "2026-12-09",
-      qualityStatus: "Active"
-    },
-    {
-      id: "bat-3",
-      batchNumber: "BCH-MAI-2612C",
-      inventoryItemId: "inv-maida",
-      materialName: "Special Flour / Maida",
-      supplierName: "Ravi Fine Flour & Dry Mills",
-      grnNumber: "GRN-261103",
-      quantity: 40,
-      remainingQuantity: 18,
-      unit: "kg",
-      storageLocation: "Dry Store",
-      receivedDate: "2026-11-18",
-      expiryDate: "2027-02-18",
-      qualityStatus: "Active"
-    },
-    {
-      id: "bat-4",
-      batchNumber: "BCH-CHS-2612D",
-      inventoryItemId: "inv-cheese",
-      materialName: "Cheddar Cheese Slices",
-      supplierName: "Crescent Dairy & Sauces",
-      grnNumber: "GRN-261103",
-      quantity: 100,
-      remainingQuantity: 74,
-      unit: "pcs",
-      storageLocation: "Cold Storage",
-      receivedDate: "2026-11-28",
-      expiryDate: "2026-12-28",
-      qualityStatus: "Active"
-    }
-  ],
-  productionOrders: [
-    {
-      id: "prod-1",
-      orderNumber: "PROD-261101",
-      finishedProductName: "Marinated Zinger Fillets (150g Batch)",
-      productType: "Semi-Finished Good",
-      bomVersion: "v2.1",
-      plannedQuantity: 100,
-      acceptedQuantity: 96,
-      rejectedQuantity: 4,
-      unit: "fillets",
-      assignedEmployee: "Chef Bilal Khan",
-      storageLocation: "Cold Storage",
-      plannedMaterialCostPkr: 13200,
-      actualMaterialCostPkr: 14080,
-      varianceReason: "Cooking Loss / Trim (+1.0 kg)",
-      status: "Completed",
-      scheduledDate: "2026-12-05",
-      ingredientId: "inv-chicken",
-      plannedIngredientQty: 15,
-      actualIngredientQty: 16
-    },
-    {
-      id: "prod-2",
-      orderNumber: "PROD-261102",
-      finishedProductName: "Seasoned Spiced Maida Breading Mix",
-      productType: "Semi-Finished Good",
-      bomVersion: "v1.4",
-      plannedQuantity: 25,
-      acceptedQuantity: 0,
-      rejectedQuantity: 0,
-      unit: "kg",
-      assignedEmployee: "Usman Tariq",
-      storageLocation: "Kitchen Line",
-      plannedMaterialCostPkr: 4375,
-      actualMaterialCostPkr: 4375,
-      status: "Materials Reserved",
-      scheduledDate: "2026-12-06",
-      ingredientId: "inv-maida",
-      plannedIngredientQty: 25,
-      actualIngredientQty: 25
-    }
-  ],
-  journalEntries: [
-    {
-      id: "je-1",
-      entryNumber: "JE-261101",
-      date: "2026-12-04",
-      reference: "SINV-8841",
-      description: "Supplier Invoice Matched \u2014 Punjab Fresh Poultry Co.",
-      debitAccount: "1200 \xB7 Kitchen Inventory",
-      creditAccount: "2100 \xB7 Accounts Payable",
-      amountPkr: 26400
-    },
-    {
-      id: "je-2",
-      entryNumber: "JE-261102",
-      date: "2026-12-05",
-      reference: "PAY-261101",
-      description: "Partial AP Payment via IBFT \u2014 Punjab Fresh Poultry Co.",
-      debitAccount: "2100 \xB7 Accounts Payable",
-      creditAccount: "1020 \xB7 Meezan Bank Main",
-      amountPkr: 12e3
-    },
-    {
-      id: "je-3",
-      entryNumber: "JE-261103",
-      date: "2026-12-06",
-      reference: "EXP-261101",
-      description: "LESCO Commercial Kitchen Electricity Bill",
-      debitAccount: "5210 \xB7 Utilities Expense",
-      creditAccount: "1020 \xB7 Meezan Bank Main",
-      amountPkr: 28500
-    }
-  ],
-  expenses: [
-    {
-      id: "exp-1",
-      expenseNumber: "EXP-261101",
-      category: "Electricity",
-      vendor: "LESCO Commercial",
-      amountPkr: 28500,
-      paymentMethod: "Bank Transfer",
-      date: "2026-12-06",
-      status: "Approved",
-      notes: "Fryers & cold storage commercial meter"
-    },
-    {
-      id: "exp-2",
-      expenseNumber: "EXP-261102",
-      category: "Packaging",
-      vendor: "Lahore Kraft Box Co.",
-      amountPkr: 14200,
-      paymentMethod: "Cash",
-      date: "2026-12-05",
-      status: "Approved",
-      notes: "1,000 Zinger meal boxes & greaseproof wraps"
-    },
-    {
-      id: "exp-3",
-      expenseNumber: "EXP-261103",
-      category: "Gas",
-      vendor: "SNGPL Commercial",
-      amountPkr: 11800,
-      paymentMethod: "Bank Transfer",
-      date: "2026-12-04",
-      status: "Approved",
-      notes: "Grill & pressure fryer line"
-    }
-  ],
+export const INITIAL_ERP_STATE = {
+  activeStaffId: "emp-owner",
   employees: [
     {
-      id: "emp-0",
-      name: "Sumaiya (Admin)",
-      email: "sumaiyahussain270@gmail.com",
+      id: "emp-owner",
+      name: "Ahmed Raza",
       role: "Owner/Admin",
       pin: "1111",
-      shift: "Full Day (10AM-10PM)",
+      phone: "+92 300 8899441",
+      email: "admin@biteflow.pk",
       status: "Clocked In",
-      monthlySalaryPkr: 120000,
-      clockInTime: "09:45 AM"
+      clockInTime: "08:00 AM",
+      hourlyRatePkr: 1500
     },
     {
-      id: "emp-1",
-      name: "Sana Malik",
-      email: "sana@biteflow.pk",
+      id: "emp-cashier",
+      name: "Hina Shahzad",
       role: "Cashier",
       pin: "2222",
-      shift: "Evening (4PM-12AM)",
+      phone: "+92 321 7766551",
+      email: "pos@biteflow.pk",
       status: "Clocked In",
-      monthlySalaryPkr: 48e3,
-      clockInTime: "04:01 PM"
+      clockInTime: "08:30 AM",
+      hourlyRatePkr: 650
     },
     {
-      id: "emp-2",
-      name: "Bilal Khan",
-      email: "bilal@biteflow.pk",
+      id: "emp-chef",
+      name: "Chef Bilal Qureshi",
       role: "Chef",
       pin: "3333",
-      shift: "Evening (4PM-12AM)",
+      phone: "+92 333 4433221",
+      email: "kitchen@biteflow.pk",
       status: "Clocked In",
-      monthlySalaryPkr: 85e3,
-      clockInTime: "03:55 PM"
+      clockInTime: "08:15 AM",
+      hourlyRatePkr: 950
     },
     {
-      id: "emp-3",
-      name: "Usman Tariq",
-      email: "usman@biteflow.pk",
+      id: "emp-store",
+      name: "Noman Akram",
       role: "Storekeeper",
       pin: "4444",
-      shift: "Morning (10AM-6PM)",
+      phone: "+92 301 9988771",
+      email: "store@biteflow.pk",
       status: "Clocked Out",
-      monthlySalaryPkr: 55e3
+      hourlyRatePkr: 700
     }
   ],
   rolePermissions: {
@@ -685,87 +53,755 @@ const INITIAL_ERP_STATE = {
   },
   systemSettings: {
     restaurantName: "BiteFlow Burgers",
-    branchLabel: "MM Alam Road, Gulberg III, Lahore",
+    tagline: "Crispiest Hand-Breaded Burgers in Lahore",
+    address: "42-B MM Alam Road, Gulberg III, Lahore",
+    phone: "+92 300 8899441",
+    email: "billing@biteflow.pk",
+    ntnNumber: "PK-4298104-7",
     currency: "PKR",
     taxRatePct: 16,
     taxInclusive: false,
     serviceChargePct: 0,
-    taxNtnNumber: "NTN-4418920-7",
-    receiptPrinter: { name: "Epson TM-T88VI Counter", paperWidth: "80mm", autoPrint: true, footerNote: "Thank you for crunching with BiteFlow Burgers!" },
-    kitchenPrinter: { name: "Star TSP143III Kitchen KOT", paperWidth: "80mm", autoPrint: true, splitByStation: true },
-    paymentGatewayMode: "cod_only",
-    offlineCacheEnabled: true
+    receiptFooter: "Thank you for dining with BiteFlow Burgers! Follow @biteflowpk",
+    receiptPrinter: { enabled: true, widthMm: 80, autoPrint: true },
+    kitchenPrinter: { enabled: true, stationRouting: true }
   },
-  dismissedAlertIds: [],
-  aiCampaigns: [
+  planningMeta: {
+    "inv-chicken": {
+      inventoryItemId: "inv-chicken",
+      avgUnitCostPkr: 880,
+      avgDailyConsumption: 10,
+      planningLeadTimeDays: 1,
+      safetyBufferValue: 1.5,
+      safetyStock: 5,
+      moq: 20,
+      reservedStock: 0,
+      blockedStock: 0,
+      storageLocation: "Cold Storage",
+      locationBreakdown: { "Dry Store": 0, "Cold Storage": 3.2, "Kitchen Line": 1.0 }
+    },
+    "inv-buns": {
+      inventoryItemId: "inv-buns",
+      avgUnitCostPkr: 55,
+      avgDailyConsumption: 45,
+      planningLeadTimeDays: 1,
+      safetyBufferValue: 1.25,
+      safetyStock: 25,
+      moq: 100,
+      reservedStock: 4,
+      blockedStock: 0,
+      storageLocation: "Dry Store",
+      locationBreakdown: { "Dry Store": 66, "Cold Storage": 0, "Kitchen Line": 20 }
+    },
+    "inv-maida": {
+      inventoryItemId: "inv-maida",
+      avgUnitCostPkr: 175,
+      avgDailyConsumption: 4,
+      planningLeadTimeDays: 2,
+      safetyBufferValue: 1.25,
+      safetyStock: 4,
+      moq: 25,
+      reservedStock: 0,
+      blockedStock: 0,
+      storageLocation: "Dry Store",
+      locationBreakdown: { "Dry Store": 14, "Cold Storage": 0, "Kitchen Line": 4 }
+    },
+    "inv-cheese": {
+      inventoryItemId: "inv-cheese",
+      avgUnitCostPkr: 45,
+      avgDailyConsumption: 80,
+      planningLeadTimeDays: 2,
+      safetyBufferValue: 1.25,
+      safetyStock: 40,
+      moq: 200,
+      reservedStock: 0,
+      blockedStock: 0,
+      storageLocation: "Cold Storage",
+      locationBreakdown: { "Dry Store": 0, "Cold Storage": 144, "Kitchen Line": 30 }
+    },
+    "inv-oil": {
+      inventoryItemId: "inv-oil",
+      avgUnitCostPkr: 520,
+      avgDailyConsumption: 6,
+      planningLeadTimeDays: 2,
+      safetyBufferValue: 1.25,
+      safetyStock: 6,
+      moq: 25,
+      reservedStock: 0,
+      blockedStock: 0,
+      storageLocation: "Dry Store",
+      locationBreakdown: { "Dry Store": 20, "Cold Storage": 0, "Kitchen Line": 8 }
+    },
+    "inv-potato": {
+      inventoryItemId: "inv-potato",
+      avgUnitCostPkr: 340,
+      avgDailyConsumption: 8,
+      planningLeadTimeDays: 2,
+      safetyBufferValue: 1.25,
+      safetyStock: 8,
+      moq: 25,
+      reservedStock: 0,
+      blockedStock: 0,
+      storageLocation: "Cold Storage",
+      locationBreakdown: { "Dry Store": 0, "Cold Storage": 20, "Kitchen Line": 4 }
+    },
+    "inv-sauce": {
+      inventoryItemId: "inv-sauce",
+      avgUnitCostPkr: 640,
+      avgDailyConsumption: 3,
+      planningLeadTimeDays: 2,
+      safetyBufferValue: 1.25,
+      safetyStock: 4,
+      moq: 15,
+      reservedStock: 0,
+      blockedStock: 0,
+      storageLocation: "Cold Storage",
+      locationBreakdown: { "Dry Store": 6, "Cold Storage": 5, "Kitchen Line": 3 }
+    },
+    "inv-drinks": {
+      inventoryItemId: "inv-drinks",
+      avgUnitCostPkr: 95,
+      avgDailyConsumption: 30,
+      planningLeadTimeDays: 1,
+      safetyBufferValue: 1.25,
+      safetyStock: 24,
+      moq: 48,
+      reservedStock: 0,
+      blockedStock: 0,
+      storageLocation: "Cold Storage",
+      locationBreakdown: { "Dry Store": 45, "Cold Storage": 50, "Kitchen Line": 0 }
+    }
+  },
+  uomRules: [
     {
-      id: "camp-1",
-      title: "Weekend Crunch Comeback",
-      segment: "Lapsed Customers",
-      promoCode: "BITE15",
-      channel: "WhatsApp + SMS",
-      createdAt: "2026-12-04",
-      status: "Active"
+      id: "uom-chicken",
+      inventoryItemId: "inv-chicken",
+      materialName: "Chicken Fillets",
+      purchaseUnit: "Carton",
+      storageUnit: "kg",
+      recipeUnit: "g",
+      purchaseToStorageFactor: 10,
+      storageToRecipeFactor: 1000
+    },
+    {
+      id: "uom-buns",
+      inventoryItemId: "inv-buns",
+      materialName: "Brioche Burger Buns",
+      purchaseUnit: "Tray",
+      storageUnit: "pcs",
+      recipeUnit: "pcs",
+      purchaseToStorageFactor: 24,
+      storageToRecipeFactor: 1
+    },
+    {
+      id: "uom-cheese",
+      inventoryItemId: "inv-cheese",
+      materialName: "Aged Cheddar Cheese Slices",
+      purchaseUnit: "Pack",
+      storageUnit: "slices",
+      recipeUnit: "slices",
+      purchaseToStorageFactor: 50,
+      storageToRecipeFactor: 1
     }
   ],
-  aiRndDrafts: [],
+  subAssemblies: [
+    {
+      id: "sub-zinger-marinade",
+      name: "Buttermilk Zinger Marinade Batch",
+      yieldQty: 5,
+      yieldUnit: "kg",
+      prepMins: 25,
+      ingredients: [
+        { inventoryItemId: "inv-maida", quantity: 1.2, unit: "kg" },
+        { inventoryItemId: "inv-sauce", quantity: 0.8, unit: "L" }
+      ]
+    }
+  ],
+  modifiers: [
+    { id: "mod-extra-cheese", name: "Extra Aged Cheddar Slice", pricePkr: 90, group: "Add-ons", active: true },
+    { id: "mod-jalapeno", name: "Pickled Jalapenos", pricePkr: 60, group: "Add-ons", active: true },
+    { id: "mod-garlic-dip", name: "Smoky Garlic Mayo Dip", pricePkr: 80, group: "Dips", active: true },
+    { id: "mod-fries-upgrade", name: "Upgrade to Loaded Fries", pricePkr: 190, group: "Combos", active: true }
+  ],
+  webMenuHiddenIds: [],
+  deliveryZones: [
+    { id: "zone-gulberg", name: "Gulberg I, II & III", feePkr: 120, freeAbovePkr: 1200, etaMins: "25–35 min", active: true },
+    { id: "zone-dha", name: "DHA Phase 1–6", feePkr: 180, freeAbovePkr: 1500, etaMins: "35–45 min", active: true },
+    { id: "zone-modeltown", name: "Model Town & Johar Town", feePkr: 150, freeAbovePkr: 1400, etaMins: "30–40 min", active: true }
+  ],
+  pickupSlots: [
+    { id: "slot-1", label: "ASAP (15–20 mins)", capacity: 20, bookedCount: 4, active: true },
+    { id: "slot-2", label: "Lunch Peak (1:00 PM – 2:30 PM)", capacity: 25, bookedCount: 9, active: true },
+    { id: "slot-3", label: "Dinner Rush (7:30 PM – 9:30 PM)", capacity: 35, bookedCount: 12, active: true }
+  ],
+  promoCodes: [
+    { id: "prm-bite15", code: "BITE15", type: "Percent", value: 15, minOrderPkr: 1000, usedCount: 18, maxUses: 200, active: true },
+    { id: "prm-flat200", code: "CRUNCH200", type: "Fixed", value: 200, minOrderPkr: 1200, usedCount: 9, maxUses: 150, active: true },
+    { id: "prm-freedel", code: "FREEDEL", type: "FreeDelivery", value: 0, minOrderPkr: 500, usedCount: 24, maxUses: 300, active: true }
+  ],
+  loyaltySettings: {
+    enabled: true,
+    earnPointsPer100Pkr: 5,
+    pointValuePkr: 2,
+    minRedeemPoints: 50
+  },
+  supplierMappings: [
+    {
+      id: "smap-1",
+      inventoryItemId: "inv-chicken",
+      supplierId: "sup-punjab-poultry",
+      contractedPricePkr: 880,
+      leadTimeDays: 1,
+      moq: 20,
+      preferred: true
+    },
+    {
+      id: "smap-2",
+      inventoryItemId: "inv-buns",
+      supplierId: "sup-lahore-bakery",
+      contractedPricePkr: 55,
+      leadTimeDays: 1,
+      moq: 100,
+      preferred: true
+    },
+    {
+      id: "smap-3",
+      inventoryItemId: "inv-cheese",
+      supplierId: "sup-alfajar-dairy",
+      contractedPricePkr: 45,
+      leadTimeDays: 2,
+      moq: 200,
+      preferred: true
+    },
+    {
+      id: "smap-4",
+      inventoryItemId: "inv-maida",
+      supplierId: "sup-ravi-mills",
+      contractedPricePkr: 175,
+      leadTimeDays: 2,
+      moq: 25,
+      preferred: true
+    }
+  ],
+  autoPoConfig: {
+    enabled: true,
+    mode: "draft_approval",
+    applyMode: "global",
+    perMaterialModes: {
+      "inv-chicken": "full_auto_dispatch",
+      "inv-cheese": "draft_approval"
+    },
+    dispatchWhatsApp: true
+  },
+  autoPoLogs: [],
+  requisitions: [
+    {
+      id: "pr-1",
+      prNumber: "PR-261201",
+      inventoryItemId: "inv-chicken",
+      materialName: "Chicken Fillets",
+      quantity: 25,
+      unit: "kg",
+      estimatedUnitCostPkr: 880,
+      estimatedTotalPkr: 22000,
+      requestedBy: "Chef Bilal Qureshi",
+      status: "Pending Approval",
+      createdAt: "2026-12-10T07:20:00.000Z"
+    }
+  ],
+  purchaseOrders: [
+    {
+      id: "po-261201",
+      poNumber: "PO-261201",
+      linkedPrNumber: "PR-261201",
+      supplierId: "sup-punjab-poultry",
+      supplierName: "Punjab Fresh Poultry Co.",
+      inventoryItemId: "inv-chicken",
+      materialName: "Chicken Fillets",
+      orderedQuantity: 20,
+      receivedQuantity: 0,
+      unit: "kg",
+      unitPricePkr: 880,
+      totalPkr: 17600,
+      dispatchDate: "2026-12-10",
+      expectedDeliveryDate: "2026-12-11",
+      paymentTerms: "Net 7 Days",
+      status: "Sent",
+      createdBy: "Ahmed Raza",
+      items: [
+        {
+          inventoryItemId: "inv-chicken",
+          materialName: "Chicken Fillets",
+          orderedQuantity: 20,
+          receivedQuantity: 0,
+          unit: "kg",
+          unitPricePkr: 880
+        }
+      ]
+    },
+    {
+      id: "po-261203",
+      poNumber: "PO-261203",
+      linkedPrNumber: "AUTO-ROP",
+      supplierId: "sup-ravi-mills",
+      supplierName: "Ravi Fine Flour & Dry Mills",
+      inventoryItemId: "inv-maida",
+      materialName: "Seasoned Flour / Maida",
+      orderedQuantity: 25,
+      receivedQuantity: 0,
+      unit: "kg",
+      unitPricePkr: 175,
+      totalPkr: 4375,
+      dispatchDate: "2026-12-10",
+      expectedDeliveryDate: "2026-12-12",
+      paymentTerms: "Net 15 Days",
+      status: "Draft (Pending Approval)",
+      createdBy: "Auto-PO Engine",
+      items: [
+        {
+          inventoryItemId: "inv-maida",
+          materialName: "Seasoned Flour / Maida",
+          orderedQuantity: 25,
+          receivedQuantity: 0,
+          unit: "kg",
+          unitPricePkr: 175
+        }
+      ]
+    },
+    {
+      id: "po-261202",
+      poNumber: "PO-261202",
+      linkedPrNumber: "MANUAL",
+      supplierId: "sup-lahore-bakery",
+      supplierName: "Lahore Artisan Bakehouse",
+      inventoryItemId: "inv-buns",
+      materialName: "Brioche Burger Buns",
+      orderedQuantity: 120,
+      receivedQuantity: 120,
+      unit: "pcs",
+      unitPricePkr: 55,
+      totalPkr: 6600,
+      dispatchDate: "2026-12-07",
+      expectedDeliveryDate: "2026-12-08",
+      paymentTerms: "Net 7 Days",
+      status: "Fully Received",
+      createdBy: "Ahmed Raza",
+      items: [
+        {
+          inventoryItemId: "inv-buns",
+          materialName: "Brioche Burger Buns",
+          orderedQuantity: 120,
+          receivedQuantity: 120,
+          unit: "pcs",
+          unitPricePkr: 55
+        }
+      ]
+    }
+  ],
+  grns: [
+    {
+      id: "grn-1",
+      grnNumber: "GRN-261104",
+      poNumber: "PO-261202",
+      supplierName: "Lahore Artisan Bakehouse",
+      receivedDate: "2026-12-08",
+      receivedBy: "Noman Akram",
+      items: [
+        {
+          inventoryItemId: "inv-buns",
+          materialName: "Brioche Burger Buns",
+          qty: 120,
+          unit: "pcs",
+          batchNumber: "BCH-BUN-01",
+          expiryDate: "2026-12-16"
+        }
+      ]
+    }
+  ],
+  invoices: [
+    {
+      id: "inv-ap-1",
+      invoiceNumber: "SUP-INV-901",
+      poNumber: "PO-261201",
+      supplierId: "sup-punjab-poultry",
+      supplierName: "Punjab Fresh Poultry Co.",
+      materialName: "Chicken Fillets",
+      invoiceQuantity: 16,
+      invoiceUnitPricePkr: 900,
+      subtotalPkr: 14400,
+      discountPkr: 0,
+      taxPkr: 0,
+      totalAmountPkr: 14400,
+      totalPayablePkr: 14400,
+      paidAmountPkr: 0,
+      issueDate: "2026-11-24",
+      dueDate: "2026-12-02",
+      status: "Unpaid",
+      matchStatus: "Exception",
+      exceptionReason: "Price variance: Invoice PKR 900 vs PO PKR 880"
+    },
+    {
+      id: "inv-ap-2",
+      invoiceNumber: "SUP-INV-884",
+      poNumber: "PO-261190",
+      supplierId: "sup-ravi-mills",
+      supplierName: "Ravi Fine Flour & Dry Mills",
+      materialName: "Seasoned Flour / Maida",
+      invoiceQuantity: 50,
+      invoiceUnitPricePkr: 175,
+      subtotalPkr: 8750,
+      discountPkr: 0,
+      taxPkr: 0,
+      totalAmountPkr: 8750,
+      totalPayablePkr: 8750,
+      paidAmountPkr: 0,
+      issueDate: "2026-11-05",
+      dueDate: "2026-11-20",
+      status: "Unpaid",
+      matchStatus: "Matched",
+      exceptionReason: ""
+    }
+  ],
+  salesInvoices: [
+    {
+      id: "sinv-2042",
+      invoiceNumber: "INV-2042",
+      orderId: "ord-2042",
+      orderNumber: "ORD-2042",
+      customerName: "Ayesha Malik",
+      customerContact: "+92 301 5544221",
+      deliveryAddress: "Street 8, Block K, Gulberg II, Lahore",
+      channel: "Website",
+      issuedAt: "2026-12-08T20:15:00.000Z",
+      invoiceDate: "2026-12-08",
+      items: [
+        { menuItemId: "deal-family-bucket", name: "Family Feast Bucket", pricePkr: 3490, quantity: 1 },
+        { menuItemId: "fries-loaded-cheddar", name: "Loaded Cheddar Fries", pricePkr: 520, quantity: 1 }
+      ],
+      subtotalPkr: 4010,
+      discountPkr: 0,
+      taxPkr: 642,
+      deliveryFeePkr: 0,
+      totalPkr: 4652,
+      paidPkr: 4652,
+      paymentMethod: "Card",
+      status: "Paid"
+    },
+    {
+      id: "sinv-2041",
+      invoiceNumber: "INV-2041",
+      orderId: "ord-2041",
+      orderNumber: "ORD-2041",
+      customerName: "Omar Farooq",
+      customerContact: "+92 322 1122334",
+      deliveryAddress: "Counter / Dine-In",
+      channel: "POS (Dine-In)",
+      issuedAt: "2026-12-07T14:35:00.000Z",
+      invoiceDate: "2026-12-07",
+      items: [
+        { menuItemId: "burger-smokehouse-beef", name: "Smokehouse Grill Burger", pricePkr: 890, quantity: 2 },
+        { menuItemId: "burger-classic-zinger", name: "Classic Crispy Zinger", pricePkr: 690, quantity: 1 },
+        { menuItemId: "fries-masala-crisp", name: "Masala Crispy Fries", pricePkr: 350, quantity: 1 }
+      ],
+      subtotalPkr: 2690,
+      discountPkr: 0,
+      taxPkr: 431,
+      deliveryFeePkr: 0,
+      totalPkr: 3121,
+      paidPkr: 3121,
+      paymentMethod: "Split",
+      status: "Paid"
+    }
+  ],
+  shifts: [
+    {
+      id: "shift-open-1",
+      shiftNumber: "SHF-1210-A",
+      cashierName: "Hina Shahzad",
+      openedAt: "2026-12-10T08:00:00.000Z",
+      openingFloatPkr: 5000,
+      cashSalesPkr: 13950,
+      cardSalesPkr: 8400,
+      splitCashPkr: 0,
+      splitCardPkr: 0,
+      pettyCashOutPkr: 0,
+      status: "Open"
+    },
+    {
+      id: "shift-closed-1",
+      shiftNumber: "SHF-1209-B",
+      cashierName: "Hina Shahzad",
+      openedAt: "2026-12-09T14:00:00.000Z",
+      closedAt: "2026-12-09T23:00:00.000Z",
+      openingFloatPkr: 5000,
+      cashSalesPkr: 11200,
+      cardSalesPkr: 9800,
+      expectedCashPkr: 16200,
+      countedCashPkr: 15950,
+      variancePkr: -250,
+      status: "Closed"
+    }
+  ],
+  batches: [
+    {
+      id: "bat-cheese-1",
+      batchNumber: "BCH-CHZ-01",
+      grnNumber: "GRN-261101",
+      inventoryItemId: "inv-cheese",
+      materialName: "Aged Cheddar Cheese Slices",
+      supplierId: "sup-alfajar-dairy",
+      supplierName: "Al-Fajar Dairy & Gourmet Sauces",
+      initialQuantity: 74,
+      remainingQuantity: 74,
+      unit: "slices",
+      receivedDate: "2026-12-01",
+      expiryDate: "2026-12-28",
+      storageLocation: "Cold Storage",
+      qualityStatus: "Expiring Soon"
+    },
+    {
+      id: "bat-cheese-2",
+      batchNumber: "BCH-CHZ-02",
+      grnNumber: "GRN-261104",
+      inventoryItemId: "inv-cheese",
+      materialName: "Aged Cheddar Cheese Slices",
+      supplierId: "sup-alfajar-dairy",
+      supplierName: "Al-Fajar Dairy & Gourmet Sauces",
+      initialQuantity: 100,
+      remainingQuantity: 100,
+      unit: "slices",
+      receivedDate: "2026-12-08",
+      expiryDate: "2027-01-31",
+      storageLocation: "Cold Storage",
+      qualityStatus: "Available"
+    },
+    {
+      id: "bat-chicken-1",
+      batchNumber: "BCH-CHK-01",
+      grnNumber: "GRN-261102",
+      inventoryItemId: "inv-chicken",
+      materialName: "Chicken Fillets",
+      supplierId: "sup-punjab-poultry",
+      supplierName: "Punjab Fresh Poultry Co.",
+      initialQuantity: 5,
+      remainingQuantity: 1.8,
+      unit: "kg",
+      receivedDate: "2026-12-08",
+      expiryDate: "2026-12-13",
+      storageLocation: "Cold Storage",
+      qualityStatus: "Near Expiry"
+    },
+    {
+      id: "bat-chicken-2",
+      batchNumber: "BCH-CHK-02",
+      grnNumber: "GRN-261103",
+      inventoryItemId: "inv-chicken",
+      materialName: "Chicken Fillets",
+      supplierId: "sup-punjab-poultry",
+      supplierName: "Punjab Fresh Poultry Co.",
+      initialQuantity: 10,
+      remainingQuantity: 2.4,
+      unit: "kg",
+      receivedDate: "2026-12-09",
+      expiryDate: "2026-12-19",
+      storageLocation: "Cold Storage",
+      qualityStatus: "Available"
+    },
+    {
+      id: "bat-buns-1",
+      batchNumber: "BCH-BUN-01",
+      grnNumber: "GRN-261104",
+      inventoryItemId: "inv-buns",
+      materialName: "Brioche Burger Buns",
+      supplierId: "sup-lahore-bakery",
+      supplierName: "Lahore Artisan Bakehouse",
+      initialQuantity: 120,
+      remainingQuantity: 86,
+      unit: "pcs",
+      receivedDate: "2026-12-08",
+      expiryDate: "2026-12-16",
+      storageLocation: "Dry Store",
+      qualityStatus: "Available"
+    },
+    {
+      id: "bat-sauce-exp",
+      batchNumber: "BCH-SAU-00",
+      grnNumber: "GRN-261088",
+      inventoryItemId: "inv-sauce",
+      materialName: "Signature Garlic Mayo & Sauce",
+      supplierId: "sup-alfajar-dairy",
+      supplierName: "Al-Fajar Dairy & Gourmet Sauces",
+      initialQuantity: 2,
+      remainingQuantity: 1.5,
+      unit: "L",
+      receivedDate: "2026-11-10",
+      expiryDate: "2026-12-02",
+      storageLocation: "Cold Storage",
+      qualityStatus: "Expired"
+    }
+  ],
+  batchRotationConfig: {
+    mode: "FEFO",
+    allowExpiredException: false
+  },
+  batchConsumptionLogs: [
+    {
+      id: "bclog-seed-1",
+      transactionId: "tx-seed-001",
+      timestamp: "2026-12-09T19:30:00.000Z",
+      inventoryItemId: "inv-chicken",
+      materialName: "Chicken Fillets",
+      batchId: "bat-chicken-1",
+      batchNumber: "BCH-CHK-01",
+      quantityDeducted: 1.2,
+      unit: "kg",
+      remainingAfter: 1.8,
+      mode: "FEFO",
+      overrideReason: "",
+      actorName: "Chef Bilal Qureshi",
+      source: "Kitchen Consumption"
+    }
+  ],
+  supplierNotifications: [],
+  processedBatchTxIds: ["tx-seed-001"],
+  materialEntries: [
+    {
+      id: "mat-entry-1",
+      material: "Chicken Fillets (Boneless Breast)",
+      quantity: 25,
+      unit: "kg",
+      deliveryDate: "2026-12-11",
+      netPricePkr: 22000,
+      supplierName: "Punjab Fresh Poultry Co.",
+      source: "sample",
+      createdAt: "2026-12-10T08:00:00.000Z"
+    },
+    {
+      id: "mat-entry-2",
+      material: "Aged Cheddar Cheese Slices",
+      quantity: 200,
+      unit: "slices",
+      deliveryDate: "2026-12-12",
+      netPricePkr: 9000,
+      supplierName: "Al-Fajar Dairy & Gourmet Sauces",
+      source: "sample",
+      createdAt: "2026-12-10T08:05:00.000Z"
+    },
+    {
+      id: "mat-entry-3",
+      material: "Brioche Burger Buns",
+      quantity: 120,
+      unit: "pcs",
+      deliveryDate: "2026-12-11",
+      netPricePkr: 6600,
+      supplierName: "Lahore Artisan Bakehouse",
+      source: "sample",
+      createdAt: "2026-12-10T08:10:00.000Z"
+    },
+    {
+      id: "mat-entry-4",
+      material: "Refined Frying Oil",
+      quantity: 30,
+      unit: "L",
+      deliveryDate: "2026-12-13",
+      netPricePkr: 15600,
+      supplierName: "Ravi Fine Flour & Dry Mills",
+      source: "sample",
+      createdAt: "2026-12-10T08:15:00.000Z"
+    }
+  ],
+  productionOrders: [
+    {
+      id: "prod-1",
+      orderNumber: "PROD-121001",
+      finishedProductName: "Buttermilk Zinger Marinade Batch",
+      productType: "Semi-Finished Good",
+      bomVersion: "v2.2",
+      plannedQuantity: 40,
+      acceptedQuantity: 0,
+      rejectedQuantity: 0,
+      unit: "portions",
+      assignedEmployee: "Chef Bilal Qureshi",
+      storageLocation: "Kitchen Line",
+      plannedMaterialCostPkr: 2800,
+      actualMaterialCostPkr: 2800,
+      status: "Materials Reserved",
+      scheduledDate: "2026-12-10",
+      ingredientId: "inv-maida",
+      plannedIngredientQty: 4,
+      actualIngredientQty: 4
+    }
+  ],
+  expenses: [
+    {
+      id: "exp-1",
+      category: "Utilities & Gas",
+      description: "Commercial Kitchen Gas & Electricity Bill",
+      amountPkr: 4800,
+      paymentMethod: "Bank Transfer",
+      date: "2026-12-08"
+    },
+    {
+      id: "exp-2",
+      category: "Packaging & Boxes",
+      description: "Branded Burger Boxes & Kraft Bags",
+      amountPkr: 3200,
+      paymentMethod: "Cash",
+      date: "2026-12-09"
+    }
+  ],
+  pettyCashEntries: [
+    {
+      id: "pc-1",
+      type: "Out",
+      description: "Ice bags & fresh coriander emergency buy",
+      amountPkr: 650,
+      recordedBy: "Hina Shahzad",
+      timestamp: "2026-12-10T08:45:00.000Z"
+    }
+  ],
+  payments: [],
+  openingCashPkr: 42500,
+  openingBankPkr: 284000,
+  glEntries: [],
+  bankAccounts: [
+    { id: "acc-cash", name: "POS Cash Drawer & Safe", type: "Cash", balancePkr: 42500 },
+    { id: "acc-meezan", name: "Meezan Bank Business Current", type: "Bank", balancePkr: 284000 }
+  ],
+  stockTakes: [],
+  dismissedAlertIds: [],
   customers: [
     {
       id: "crm-1",
-      name: "Ayesha Khan",
-      phone: "+92 300 4192831",
-      ordersCount: 14,
-      totalSpentPkr: 24800,
-      loyaltyPoints: 496,
+      name: "Zainab Tariq",
+      phone: "+92 321 4455667",
+      ordersCount: 6,
+      totalSpentPkr: 14200,
+      loyaltyPoints: 280,
       tier: "Gold",
-      lastOrderDate: "2026-12-06"
+      lastOrderDate: "2026-12-10"
     },
     {
       id: "crm-2",
-      name: "Hamza Tariq",
-      phone: "+92 321 8845120",
-      ordersCount: 8,
-      totalSpentPkr: 15200,
-      loyaltyPoints: 304,
+      name: "Ayesha Malik",
+      phone: "+92 301 5544221",
+      ordersCount: 4,
+      totalSpentPkr: 9850,
+      loyaltyPoints: 190,
       tier: "Silver",
-      lastOrderDate: "2026-12-05"
+      lastOrderDate: "2026-12-08"
     },
     {
       id: "crm-3",
-      name: "Zainab Ali",
-      phone: "+92 300 1234567",
-      ordersCount: 4,
-      totalSpentPkr: 5640,
-      loyaltyPoints: 112,
+      name: "Hamza Javed",
+      phone: "+92 300 7766554",
+      ordersCount: 3,
+      totalSpentPkr: 6400,
+      loyaltyPoints: 120,
       tier: "Bronze",
-      lastOrderDate: "2026-11-12"
-    },
-    {
-      id: "crm-4",
-      name: "Omar Farooq",
-      phone: "+92 333 9812345",
-      ordersCount: 6,
-      totalSpentPkr: 9850,
-      loyaltyPoints: 197,
-      tier: "Bronze",
-      lastOrderDate: "2026-11-08"
+      lastOrderDate: "2026-12-10"
     }
   ],
-  importHistory: [
-    {
-      id: "imp-1",
-      importNumber: "IMP-261101",
-      filename: "biteflow_raw_materials_nov2026.csv",
-      importType: "Materials",
-      totalRows: 7,
-      successfulRows: 7,
-      failedRows: 0,
-      duplicatePolicy: "Update",
-      uploadedAt: "2026-11-25T11:20:00.000Z",
-      uploadedBy: "Sumaiya (Admin)"
-    }
-  ]
-};
-export {
-  INITIAL_ERP_STATE
+  aiCampaigns: [],
+  aiRndDrafts: []
 };

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  addInventoryItemRecord,
   addSupplierRecord,
   buildCustomerOrderWhatsAppUrl,
   buildSupplierBundleWhatsAppUrl,
@@ -13,6 +14,7 @@ import {
   createPosOrder,
   formatPKR,
   getMenuItemAvailability,
+  getPoGrnLineItems,
   isLowStock,
   logInventoryWastage,
   parseVoiceCommand,
@@ -212,3 +214,65 @@ test("Customer can cancel Pending or Preparing orders, but cannot cancel Out for
   assert.ok(blockedRes.error);
   assert.equal(blockedRes.cancelledOrder, null);
 });
+test("SRS Page 12 addInventoryItemRecord stores leadDays, procurementType, and conditional supplier", () => {
+  const state = createInitialState();
+  const draftUpdated = addInventoryItemRecord(state.inventory, state.suppliers, {
+    sku: "RM-201",
+    name: "Smoked Paprika Powder",
+    unit: "kg",
+    currentStock: 6,
+    reorderLevel: 4,
+    leadDays: 3,
+    procurementType: "Draft PO",
+    supplierId: ""
+  });
+  assert.equal(draftUpdated[0].sku, "RM-201");
+  assert.equal(draftUpdated[0].leadDays, 3);
+  assert.equal(draftUpdated[0].procurementType, "Draft PO");
+  assert.equal(draftUpdated[0].supplierId, "");
+
+  const autoUpdated = addInventoryItemRecord(draftUpdated, state.suppliers, {
+    sku: "RM-202",
+    name: "Brioche Mini Sliders",
+    unit: "pcs",
+    currentStock: 100,
+    reorderLevel: 40,
+    leadDays: 2,
+    procurementType: "Automatic Purchase order to Supplier",
+    supplierId: "sup-punjab-poultry"
+  });
+  assert.equal(autoUpdated[0].procurementType, "Automatic Purchase order to Supplier");
+  assert.equal(autoUpdated[0].supplierId, "sup-punjab-poultry");
+  assert.equal(autoUpdated[0].supplierName, "Punjab Fresh Poultry Co.");
+});
+test("SRS Page 13 getPoGrnLineItems maps multi-line PO items and single-line fallback with remaining qty", () => {
+  const multiPo = {
+    id: "po-1",
+    poNumber: "PO-261101",
+    items: [
+      { inventoryItemId: "inv-chicken", materialName: "Chicken Fillets", orderedQuantity: 25, receivedQuantity: 10, unit: "kg", unitPricePkr: 980 },
+      { inventoryItemId: "inv-buns", materialName: "Brioche Buns", orderedQuantity: 120, receivedQuantity: 0, unit: "pcs", unitPricePkr: 55 }
+    ]
+  };
+  const multiRows = getPoGrnLineItems(multiPo);
+  assert.equal(multiRows.length, 2);
+  assert.equal(multiRows[0].qty, 15);
+  assert.equal(multiRows[1].qty, 120);
+  assert.ok(multiRows[0].batchNumber.startsWith("BCH-PO261101-1"));
+
+  const singlePo = {
+    id: "po-2",
+    poNumber: "PO-261102",
+    inventoryItemId: "inv-oil",
+    materialName: "Cooking Oil",
+    orderedQuantity: 30,
+    receivedQuantity: 5,
+    unit: "L",
+    unitPricePkr: 520
+  };
+  const singleRows = getPoGrnLineItems(singlePo);
+  assert.equal(singleRows.length, 1);
+  assert.equal(singleRows[0].qty, 25);
+  assert.equal(singleRows[0].unit, "L");
+});
+

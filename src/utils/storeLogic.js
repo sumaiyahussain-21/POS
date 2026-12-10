@@ -438,21 +438,71 @@ function addMenuItemRecord(menu, input, inventory) {
   return [created, ...menu];
 }
 function addInventoryItemRecord(inventory, suppliers, input, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
-  const supplier = suppliers.find((s) => s.id === input.supplierId) ?? suppliers[0];
+  const isAutoSupplier =
+    input.procurementType === "Automatic Purchase order to Supplier" || Boolean(input.supplierId);
+  const supplier = isAutoSupplier
+    ? suppliers.find((s) => s.id === input.supplierId) ?? suppliers[0]
+    : null;
   const created = {
     id: `inv-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
-    sku: input.sku.trim().toUpperCase() || `RM-${108 + inventory.length}`,
-    name: input.name.trim(),
-    currentStock: input.currentStock,
-    unit: input.unit,
-    reorderLevel: input.reorderLevel,
-    reorderQuantity: input.reorderQuantity,
-    supplierId: supplier?.id ?? "sup-custom",
-    supplierName: supplier?.name ?? "Direct Market Vendor",
-    unitCostEstimatePkr: input.unitCostEstimatePkr,
+    sku: (input.sku || "").trim().toUpperCase() || `RM-${108 + inventory.length}`,
+    name: (input.name || "").trim(),
+    currentStock: Number.isFinite(Number(input.currentStock)) ? Number(input.currentStock) : 0,
+    unit: input.unit || "kg",
+    reorderLevel: Number.isFinite(Number(input.reorderLevel)) ? Number(input.reorderLevel) : 5,
+    reorderQuantity: Number.isFinite(Number(input.reorderQuantity))
+      ? Number(input.reorderQuantity)
+      : Math.max(10, (Number(input.reorderLevel) || 5) * 2),
+    leadDays: Math.max(1, Number(input.leadDays) || 2),
+    procurementType: input.procurementType || "Draft PO",
+    supplierId: supplier?.id ?? "",
+    supplierName: supplier?.name ?? "Draft PO (Unassigned Supplier)",
+    unitCostEstimatePkr: Number.isFinite(Number(input.unitCostEstimatePkr))
+      ? Number(input.unitCostEstimatePkr)
+      : 450,
     lastUpdated: nowIso
   };
   return [created, ...inventory];
+}
+function getPoGrnLineItems(po) {
+  if (!po) return [];
+  const todayTag = new Date().toISOString().slice(5, 10).replace("-", "");
+  if (Array.isArray(po.items) && po.items.length > 0) {
+    return po.items.map((line, idx) => {
+      const ordered = Number(line.orderedQuantity) || 0;
+      const received = Number(line.receivedQuantity) || 0;
+      const remaining = Math.max(0, Number((ordered - received).toFixed(2)));
+      return {
+        rowId: `${po.id}-line-${idx}`,
+        inventoryItemId: line.inventoryItemId,
+        materialName: line.materialName,
+        orderedQuantity: ordered,
+        receivedQuantity: received,
+        qty: remaining > 0 ? remaining : ordered,
+        rejectedQty: 0,
+        unit: line.unit || po.unit || "kg",
+        unitPricePkr: Number(line.unitPricePkr ?? po.unitPricePkr) || 0,
+        batchNumber: line.batchNumber || `BCH-${(po.poNumber || "PO").replace(/[^A-Z0-9]/gi, "")}-${idx + 1}${todayTag}`
+      };
+    });
+  }
+  const ordered = Number(po.orderedQuantity) || 0;
+  const received = Number(po.receivedQuantity) || 0;
+  const remaining = Math.max(0, Number((ordered - received).toFixed(2)));
+  return [
+    {
+      rowId: `${po.id}-line-0`,
+      inventoryItemId: po.inventoryItemId,
+      materialName: po.materialName,
+      orderedQuantity: ordered,
+      receivedQuantity: received,
+      qty: remaining > 0 ? remaining : ordered,
+      rejectedQty: 0,
+      unit: po.unit || "kg",
+      unitPricePkr: Number(po.unitPricePkr) || 0,
+      batchNumber: `BCH-${(po.poNumber || "PO").replace(/[^A-Z0-9]/gi, "")}-${todayTag}`
+    }
+  ];
 }
 function parseVoiceCommand(transcript, inventory, menu) {
   const cleaned = transcript.trim();
@@ -631,6 +681,7 @@ export {
   generateNextGrnNumber,
   generateNextOrderNumber,
   getMenuItemAvailability,
+  getPoGrnLineItems,
   isLowStock,
   isOutOfStockItem,
   logInventoryWastage,

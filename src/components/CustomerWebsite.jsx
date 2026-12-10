@@ -60,6 +60,8 @@ function CustomerWebsite({
 }) {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [navSearchFocused, setNavSearchFocused] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [customizingItem, setCustomizingItem] = useState(null);
   const [selectedModifierIds, setSelectedModifierIds] = useState([]);
   const [showTracker, setShowTracker] = useState(false);
@@ -139,6 +141,37 @@ function CustomerWebsite({
     "Assalam-o-Alaikum BiteFlow Burgers! I would like to place a fresh order from your Gulberg III kitchen."
   )}`;
 
+  const navbarSearchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return visibleMenu
+      .filter(
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          (item.ingredients || []).some((ing) => ing.toLowerCase().includes(q))
+      )
+      .slice(0, 5);
+  }, [visibleMenu, searchQuery]);
+
+  const handleNavbarSearchChange = (value) => {
+    setSearchQuery(value);
+    if (value.trim() && selectedCategory !== "All") {
+      setSelectedCategory("All");
+    }
+  };
+
+  const handleNavbarSearchSubmit = (e) => {
+    e.preventDefault();
+    setNavSearchFocused(false);
+    setMobileSearchOpen(false);
+    const menuEl = document.getElementById("menu");
+    if (menuEl) {
+      menuEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   const handleCategoryJump = (category) => {
     setSelectedCategory(category);
     const menuEl = document.getElementById("menu");
@@ -191,17 +224,17 @@ function CustomerWebsite({
     <div className="min-h-screen bg-kitchen-doodle text-[#1E1B18]">
       {/* 3-Zone Editorial Top Navigation Header */}
       <header className="sticky top-11 z-30 bg-[#FAF6EC]/95 backdrop-blur-md border-b border-[#E5DAC2]">
-        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-6 h-16">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6 h-16">
           <a
             href="#top"
-            className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D99116] rounded-lg"
+            className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D99116] rounded-lg shrink-0"
           >
             <BrandLogo compact />
           </a>
 
           <nav
             aria-label="Menu categories"
-            className="hidden lg:flex items-center gap-5 text-sm font-medium text-[#574E42]"
+            className="hidden xl:flex items-center gap-4 text-[13px] font-medium text-[#574E42]"
           >
             {CATEGORIES.map((cat) => (
               <button
@@ -220,7 +253,126 @@ function CustomerWebsite({
             ))}
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Desktop Navbar Search */}
+            <div className="relative hidden md:block w-52 lg:w-64">
+              <form onSubmit={handleNavbarSearchSubmit} role="search" aria-label="Search website menu">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#7A7165]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onFocus={() => setNavSearchFocused(true)}
+                  onBlur={() => setTimeout(() => setNavSearchFocused(false), 180)}
+                  onChange={(e) => handleNavbarSearchChange(e.target.value)}
+                  placeholder="Search burgers, deals..."
+                  aria-label="Search menu items"
+                  data-testid="navbar-search-input"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-8.5 pr-8 py-2 text-xs text-[#1E1B18] placeholder:text-[#8A8073] focus:border-[#D99116] focus:outline-none transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear navbar search"
+                    data-testid="navbar-search-clear"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7A7165] hover:text-[#1E1B18] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </form>
+
+              {navSearchFocused && searchQuery.trim().length > 0 && (
+                <div
+                  data-testid="navbar-search-dropdown"
+                  className="absolute right-0 mt-2 w-80 rounded-2xl border border-[#E5DAC2] bg-white shadow-xl overflow-hidden z-50"
+                >
+                  {navbarSearchMatches.length === 0 ? (
+                    <div className="px-4 py-4 text-center text-xs text-[#6B6257]">
+                      No menu items match &ldquo;{searchQuery.trim()}&rdquo;
+                    </div>
+                  ) : (
+                    <>
+                      <div className="divide-y divide-[#F0E8DA] max-h-72 overflow-y-auto">
+                        {navbarSearchMatches.map((item) => {
+                          const avail = getMenuItemAvailability(item, inventory);
+                          return (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-[#FAF6EC] transition-colors"
+                            >
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  setNavSearchFocused(false);
+                                  const menuEl = document.getElementById("menu");
+                                  if (menuEl) menuEl.scrollIntoView({ behavior: "smooth", block: "start" });
+                                }}
+                                className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                <div className="h-10 w-10 rounded-lg overflow-hidden bg-[#F7F4EF] shrink-0">
+                                  <FoodArtwork artwork={item.artwork} imageUrl={item.imageUrl} className="h-full w-full" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-[#1E1B18] truncate">{item.name}</p>
+                                  <p className="text-[11px] font-mono font-semibold text-[#B45309]">
+                                    {formatPKR(item.pricePkr)}
+                                  </p>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!avail.available}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  if (avail.available) onAddToCart(item);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#1E1B18] px-2.5 py-1.5 text-[11px] font-bold text-[#FDE047] hover:bg-[#332E29] disabled:opacity-40 cursor-pointer shrink-0"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Add
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setNavSearchFocused(false);
+                          const menuEl = document.getElementById("menu");
+                          if (menuEl) menuEl.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}
+                        className="w-full border-t border-[#E5DAC2] bg-[#FAF6EC] px-3.5 py-2 text-center text-[11px] font-bold text-[#B45309] hover:text-[#1E1B18] cursor-pointer"
+                      >
+                        View all matching items in menu ({filteredItems.length}) →
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Search Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              aria-label="Toggle menu search"
+              data-testid="mobile-navbar-search-toggle"
+              className={`md:hidden inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                mobileSearchOpen || searchQuery
+                  ? "bg-[#FEF9C3] border-[#F59E0B] text-[#1E1B18]"
+                  : "bg-white border-[#D8CFC2] text-[#574E42] hover:border-[#1E1B18]"
+              }`}
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+            </button>
+
             <button
               type="button"
               onClick={() => setShowTracker((v) => !v)}
@@ -238,7 +390,7 @@ function CustomerWebsite({
               type="button"
               onClick={onOpenCart}
               aria-label={`Open bucket cart, ${cartCount} items`}
-              className="inline-flex items-center gap-2.5 rounded-xl bg-[#1E1B18] px-4 py-2.5 text-sm font-semibold text-[#F7F4EF] transition-all duration-200 hover:bg-[#332E29] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B]"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#1E1B18] px-3.5 py-2 text-sm font-semibold text-[#F7F4EF] transition-all duration-200 hover:bg-[#332E29] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B]"
             >
               <ShoppingBag className="h-4 w-4 text-[#FDE047] shrink-0" aria-hidden="true" />
               <span>Bucket</span>
@@ -251,6 +403,44 @@ function CustomerWebsite({
             </button>
           </div>
         </div>
+
+        {/* Mobile Expandable Search Strip */}
+        {mobileSearchOpen && (
+          <div className="md:hidden border-t border-[#E5DAC2] bg-[#FAF6EC] px-4 py-2.5">
+            <form onSubmit={handleNavbarSearchSubmit} className="relative flex items-center gap-2">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A7165]"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => handleNavbarSearchChange(e.target.value)}
+                placeholder="Search burgers, crispy deals, fries..."
+                aria-label="Search menu items mobile"
+                data-testid="mobile-navbar-search-input"
+                autoFocus
+                className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-9 pr-9 py-2 text-xs text-[#1E1B18] placeholder:text-[#8A8073] focus:border-[#D99116] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear mobile search"
+                  className="absolute right-18 top-1/2 -translate-y-1/2 text-[#7A7165] hover:text-[#1E1B18] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className="rounded-xl bg-[#1E1B18] px-3 py-2 text-xs font-bold text-[#FDE047] shrink-0 cursor-pointer"
+              >
+                Go
+              </button>
+            </form>
+          </div>
+        )}
       </header>
 
       {/* Collapsible Live Order Tracker Panel (Screen 9) */}
@@ -1055,7 +1245,7 @@ function CustomerWebsite({
                   </a>
 
                   <a
-                    href="tel:+923008421900"
+                    href="tel:+923152959428"
                     className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-3.5 text-sm font-bold text-white transition-all duration-200 hover:bg-[#1D4ED8] hover:-translate-y-0.5 whitespace-nowrap shrink-0 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
                   >
                     <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1229,7 +1419,7 @@ function CustomerWebsite({
       <footer className="border-t border-[#E7E0D5] bg-[#EFE9DF]/60">
         <div className="mx-auto flex max-w-[1280px] flex-col sm:flex-row items-center justify-between gap-4 px-4 sm:px-6 py-7 text-xs text-[#6B6359]">
           <p className="font-display font-extrabold text-sm text-[#1E1B18]">BiteFlow Burgers</p>
-          <p>MM Alam Road, Gulberg III, Lahore · WhatsApp Kitchen Line: +92 300 8421900</p>
+          <p>MM Alam Road, Gulberg III, Lahore · WhatsApp Kitchen Line: +92 315 2959428</p>
           <p>© {new Date().getFullYear()} BiteFlow Burgers</p>
         </div>
       </footer>

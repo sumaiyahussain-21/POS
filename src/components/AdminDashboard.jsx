@@ -21,10 +21,12 @@ import {
   LogOut,
   MapPin,
   Megaphone,
+  Menu,
   Mic,
   MicOff,
   Monitor,
   PackageCheck,
+  PackagePlus,
   Printer,
   Receipt,
   RefreshCw,
@@ -58,6 +60,7 @@ import { PosSalesModule } from "./admin/PosSalesModule";
 import { KdsModule } from "./admin/KdsModule";
 import { EcommerceAdminModule } from "./admin/EcommerceAdminModule";
 import { InventoryExtendedModule } from "./admin/InventoryExtendedModule";
+import { MaterialCreationTab } from "./admin/MaterialCreationTab";
 import { PurchasingModule } from "./admin/PurchasingModule";
 import { FinanceAccountingModule } from "./admin/FinanceAccountingModule";
 import { AiGrowthModule } from "./admin/AiGrowthModule";
@@ -133,6 +136,7 @@ function AdminDashboard({
   onApproveDraftPo,
   onDeletePo,
   onReceivePoGrn,
+  onSaveGrnDocument,
   onAddSupplierMapping,
   onDeleteSupplierMapping,
   onTogglePreferredMapping,
@@ -154,15 +158,26 @@ function AdminDashboard({
   onUpdateEmployeePin,
   onDeleteEmployee,
   onUpdateSystemSettings,
-  onDismissAlert
+  onUpdateRolePermissions,
+  onDismissAlert,
+  // New Master Enhancement Handlers
+  onCreateNewRecipe,
+  onImportSuppliersCsv,
+  onAddMaterialEntry,
+  onImportMaterialsCsvFile,
+  onDeleteMaterialEntry,
+  onConsumeInventoryBatch,
+  onUpdateBatchRotationConfig,
+  onCreateSalesInvoiceFromOrder
 }) {
   const [commandInput, setCommandInput] = useState("");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState(() => ({
     dashboard: true,
     pos: true,
     ecommerce: false,
     kitchen: true,
-    inventory: false,
+    inventory: true,
     purchasing: false,
     finance: false,
     ai: false,
@@ -191,24 +206,28 @@ function AdminDashboard({
     [inventory, erp.batches, erp.purchaseOrders, erp.shifts, erp.invoices, erp.dismissedAlertIds]
   );
 
-  const pendingPoApprovals = (erp.purchaseOrders || []).filter((p) => p.status === "Draft").length;
+  const pendingPoApprovals = (erp.purchaseOrders || []).filter(
+    (p) => p.status === "Draft" || p.status === "Draft (Pending Approval)"
+  ).length;
   const activeKdsCount = orders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
   const userRole = adminUser?.role || "Owner/Admin";
 
-  // All 33 Required Screens organized cleanly into the 9 ERP Modules
+  // Cleanly organized 9 logical ERP sections (preserving all 33 screens + Material Creation)
   const navGroups = useMemo(
     () => [
       {
         key: "dashboard",
-        heading: "1. DASHBOARD",
+        heading: "Overview",
+        icon: LayoutGrid,
         items: [
-          { id: "staff-pin-switch", label: "Login & PIN Switcher", icon: KeyRound, action: "pin" },
-          { id: "dashboard", label: "Executive Dashboard", icon: LayoutGrid }
+          { id: "dashboard", label: "Executive Dashboard", icon: LayoutGrid },
+          { id: "staff-pin-switch", label: "Staff PIN Switcher", icon: KeyRound, action: "pin" }
         ]
       },
       {
         key: "pos",
-        heading: "2. POS & SALES",
+        heading: "POS & Sales",
+        icon: ShoppingCart,
         items: [
           { id: "pos-terminal", label: "POS Checkout Terminal", icon: ShoppingCart },
           {
@@ -224,7 +243,8 @@ function AdminDashboard({
       },
       {
         key: "ecommerce",
-        heading: "3. eCOMMERCE",
+        heading: "Online Storefront",
+        icon: Store,
         items: [
           { id: "storefront-link", label: "Online Storefront", icon: Store, action: "storefront" },
           { id: "web-tracker-admin", label: "Web Checkout & Tracker", icon: PackageCheck },
@@ -235,7 +255,8 @@ function AdminDashboard({
       },
       {
         key: "kitchen",
-        heading: "4. KITCHEN & PROD",
+        heading: "Kitchen & Production",
+        icon: UtensilsCrossed,
         items: [
           {
             id: "kds",
@@ -249,9 +270,11 @@ function AdminDashboard({
       },
       {
         key: "inventory",
-        heading: "5. INVENTORY",
+        heading: "Inventory Control",
+        icon: Boxes,
         items: [
           { id: "inventory", label: "Stock Master & Locations", icon: Boxes },
+          { id: "material-creation", label: "Material Creation", icon: PackagePlus },
           { id: "rop-uom", label: "ROP & UoM Rules", icon: Calculator },
           { id: "batch-expiry", label: "Batch & Expiry (FEFO)", icon: Layers },
           { id: "wastage-log", label: "Wastage & Scrap Log", icon: Trash2 },
@@ -260,7 +283,8 @@ function AdminDashboard({
       },
       {
         key: "purchasing",
-        heading: "6. PURCHASING",
+        heading: "Purchasing & Vendors",
+        icon: RefreshCw,
         items: [
           {
             id: "purchase-orders",
@@ -275,7 +299,8 @@ function AdminDashboard({
       },
       {
         key: "finance",
-        heading: "7. FINANCE",
+        heading: "Finance & Accounts",
+        icon: Wallet,
         items: [
           { id: "supplier-bills", label: "Supplier Bills & AP", icon: FileText },
           { id: "expenses-petty-cash", label: "Expenses & Petty Cash", icon: Wallet },
@@ -284,7 +309,8 @@ function AdminDashboard({
       },
       {
         key: "ai",
-        heading: "8. AI GROWTH & R&D",
+        heading: "AI Growth & R&D",
+        icon: Sparkles,
         items: [
           { id: "ai-sales", label: "AI Sales & Combos", icon: TrendingUp },
           { id: "ai-marketing", label: "AI Marketing Studio", icon: Megaphone },
@@ -293,7 +319,8 @@ function AdminDashboard({
       },
       {
         key: "admin",
-        heading: "9. SYSTEM ADMIN",
+        heading: "Administration",
+        icon: ShieldCheck,
         items: [
           { id: "staff-roles", label: "Staff Roles & PINs", icon: ShieldCheck },
           { id: "hardware-tax", label: "Hardware, Printers & Tax", icon: Printer },
@@ -317,13 +344,14 @@ function AdminDashboard({
     return "dashboard";
   }, [navGroups, activeTab]);
 
-  const hasAccessToActive = canRoleAccessModule(userRole, activeGroupKey);
+  const hasAccessToActive = canRoleAccessModule(userRole, activeGroupKey, erp.rolePermissions);
 
   const toggleGroup = (key) => {
     setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleSelectNavItem = (item, groupKey) => {
+    setMobileNavOpen(false);
     if (item.action === "pin") {
       setShowPinSwitcher(true);
       setPinEntry("");
@@ -364,139 +392,234 @@ function AdminDashboard({
     setPinErr(null);
   };
 
+  const renderSidebarNav = () => (
+    <nav
+      aria-label="Restaurant ERP Navigation"
+      data-testid="admin-sidebar-nav"
+      className="flex-1 overflow-y-auto sidebar-scroll px-3 py-2.5 space-y-2"
+    >
+      {navGroups.map((group) => {
+        const allowed = canRoleAccessModule(userRole, group.key, erp.rolePermissions);
+        const isOpen = expandedGroups[group.key] || activeGroupKey === group.key;
+        const GroupIcon = group.icon;
+        const hasActiveChild = group.items.some((it) => it.id === activeTab);
+
+        return (
+          <div
+            key={group.key}
+            className="rounded-xl transition-colors"
+            data-testid={`nav-group-${group.key}`}
+          >
+            <button
+              type="button"
+              onClick={() => toggleGroup(group.key)}
+              aria-expanded={isOpen}
+              data-testid={`nav-group-toggle-${group.key}`}
+              className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-[11px] font-extrabold uppercase tracking-[0.07em] transition-colors cursor-pointer ${
+                hasActiveChild
+                  ? "text-[#1E1B18] bg-[#E6DAC4]/65"
+                  : "text-[#6D6252] hover:text-[#1E1B18] hover:bg-[#E6DAC4]/40"
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <GroupIcon className="h-3.5 w-3.5 shrink-0 text-[#8A7B64]" aria-hidden="true" />
+                <span className="truncate">{group.heading}</span>
+                {!allowed && <Lock className="h-3 w-3 text-[#A89F91] shrink-0" />}
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                {!isOpen && (
+                  <span className="text-[10px] font-mono font-semibold text-[#8A7B64]">
+                    {group.items.length}
+                  </span>
+                )}
+                {isOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 text-[#7A6F5D]" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 text-[#7A6F5D]" />
+                )}
+              </span>
+            </button>
+
+            {isOpen && (
+              <div className="mt-1 ml-2 pl-2.5 border-l border-[#DDD0BA] space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`nav-${item.id}`}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => handleSelectNavItem(item, group.key)}
+                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[12.5px] font-semibold transition-all duration-150 cursor-pointer ${
+                        isActive
+                          ? "bg-[#1E1B18] text-[#FDE047] shadow-xs"
+                          : allowed
+                            ? "text-[#433B31] hover:bg-[#E5D9C3]/80 hover:text-[#1E1B18]"
+                            : "text-[#9A9081] hover:bg-[#E4D8C1]/40"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            isActive ? "text-[#FDE047]" : "text-[#6D6252]"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 font-mono tabular-nums text-[10px] font-bold shrink-0 ${
+                            isActive
+                              ? "bg-[#FDE047]/20 text-[#FDE047]"
+                              : "bg-white/90 border border-[#E2D8C7] text-[#1E1B18]"
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const renderSidebarFooter = () => (
+    <div className="p-3 space-y-2 border-t border-[#E2D8C7] bg-[#EAE2D4]/70 shrink-0">
+      <div className="rounded-2xl bg-white border border-[#E7E0D5] px-3 py-2.5 flex items-center justify-between gap-2 shadow-[0_4px_14px_rgba(62,48,20,0.05)]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-9 w-9 shrink-0 rounded-full overflow-hidden border border-[#E2D8C7] bg-[#F5EFE2]">
+            <img
+              src="/assets/avatar-admin-user.webp"
+              alt="Staff profile portrait"
+              width={36}
+              height={36}
+              loading="eager"
+              decoding="sync"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover scale-115"
+            />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[12.5px] font-bold text-[#1E1B18] truncate leading-tight">
+              {adminUser?.name ?? "Ahmed Raza"}
+            </p>
+            <p className="text-[11px] text-[#7A6F5D] truncate">{userRole}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setShowPinSwitcher(true);
+            }}
+            title="Switch Staff via PIN"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#FEF9C3] text-[#92400E] hover:bg-[#FDE047] cursor-pointer"
+          >
+            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenLoginPortal}
+            title="Full Login Portal"
+            aria-label="Open full login portal"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#F5EFE2] text-[#6A5F4E] hover:bg-[#EAE0CC] cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          setMobileNavOpen(false);
+          setConfirmReset(true);
+        }}
+        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD2BE] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[#574E42] transition-colors hover:bg-white hover:text-[#1E1B18] cursor-pointer"
+      >
+        <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>Reset Demo Data</span>
+      </button>
+    </div>
+  );
+
   return (
     <div className="min-h-[calc(100vh-44px)] bg-kitchen-doodle text-[#1E1B18] flex flex-col lg:flex-row">
-      {/* Organized 9-Module / 33-Screen Warm Kitchen-Doodle Sidebar */}
-      <aside className="w-full lg:w-[262px] shrink-0 bg-kitchen-doodle-sidebar border-b lg:border-b-0 lg:border-r border-[#E2D8C7] flex flex-col">
-        <div className="px-5 py-4 flex items-center justify-between">
+      {/* Mobile / Tablet Compact Top Bar with Drawer Toggle */}
+      <div className="lg:hidden sticky top-11 z-40 flex items-center justify-between px-4 py-3 bg-kitchen-doodle-sidebar border-b border-[#E2D8C7]">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            data-testid="mobile-sidebar-toggle"
+            aria-label="Open navigation menu"
+            onClick={() => setMobileNavOpen(true)}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-[#DDD1B8] text-[#1E1B18] shadow-2xs cursor-pointer"
+          >
+            <Menu className="h-4.5 w-4.5" />
+          </button>
           <BrandLogo compact />
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            aria-label="Reset demo data"
-            className="lg:hidden inline-flex items-center gap-1 rounded-lg bg-white/90 border border-[#DDD1B8] px-2.5 py-1.5 text-xs font-semibold text-[#574E42] cursor-pointer"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset</span>
-          </button>
         </div>
-
-        <nav
-          aria-label="Restaurant ERP 9-Module Navigation"
-          className="flex lg:flex-col gap-1 lg:gap-1.5 px-3 pb-3 lg:px-3 lg:py-1 overflow-x-auto lg:overflow-y-auto flex-1"
+        <button
+          type="button"
+          onClick={() => setConfirmReset(true)}
+          aria-label="Reset demo data"
+          className="inline-flex items-center gap-1 rounded-lg bg-white/90 border border-[#DDD1B8] px-2.5 py-1.5 text-xs font-semibold text-[#574E42] cursor-pointer"
         >
-          {navGroups.map((group) => {
-            const allowed = canRoleAccessModule(userRole, group.key);
-            const isOpen = expandedGroups[group.key] || activeGroupKey === group.key;
-            return (
-              <div key={group.key} className="flex lg:flex-col gap-0.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.key)}
-                  className="hidden lg:flex items-center justify-between px-2.5 py-1.5 text-[10px] font-extrabold tracking-wider text-[#7A6F5D] hover:text-[#1E1B18] cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    {!allowed && <Lock className="h-3 w-3 text-[#A89F91]" />}
-                    {group.heading}
-                  </span>
-                  {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-                </button>
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Reset</span>
+        </button>
+      </div>
 
-                {isOpen &&
-                  group.items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-testid={`nav-${item.id}`}
-                        aria-current={isActive ? "page" : undefined}
-                        onClick={() => handleSelectNavItem(item, group.key)}
-                        className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
-                          isActive
-                            ? "bg-[#DECFA9] text-[#1E1B18] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]"
-                            : allowed
-                            ? "text-[#4B4338] hover:bg-[#E4D8C1]/70 hover:text-[#1E1B18]"
-                            : "text-[#9A9081] hover:bg-[#E4D8C1]/40"
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-2 min-w-0">
-                          <Icon
-                            className={`h-3.5 w-3.5 shrink-0 ${
-                              isActive ? "text-[#1E1B18]" : "text-[#6A5F4E]"
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{item.label}</span>
-                        </span>
-                        {item.badge && (
-                          <span className="rounded-md bg-white/90 border border-[#E7E0D5] px-1.5 py-0.5 font-mono tabular-nums text-[10px] font-bold text-[#1E1B18]">
-                            {item.badge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-              </div>
-            );
-          })}
-        </nav>
-
-        {/* Bottom Staff Profile & Quick PIN Switcher Card */}
-        <div className="hidden lg:block p-3 space-y-2 border-t border-[#E2D8C7]/70">
-          <div className="rounded-2xl bg-white border border-[#E7E0D5] px-3 py-2.5 flex items-center justify-between gap-2 shadow-[0_6px_18px_rgba(62,48,20,0.06)]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 shrink-0 rounded-full overflow-hidden border border-[#E2D8C7] bg-[#F5EFE2]">
-                <img
-                  src="/assets/avatar-admin-user.webp"
-                  alt="Staff profile portrait"
-                  width={36}
-                  height={36}
-                  loading="eager"
-                  decoding="sync"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover scale-115"
-                />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[12.5px] font-bold text-[#1E1B18] truncate leading-tight">
-                  {adminUser?.name ?? "Sumaiya (Admin)"}
-                </p>
-                <p className="text-[11px] text-[#7A6F5D] truncate">{userRole}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
+      {/* Mobile Slide-Over Sidebar Drawer */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation drawer"
+        >
+          <div
+            className="fixed inset-0 bg-[#1E1B18]/45 backdrop-blur-[1px]"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 w-[285px] max-w-[84vw] h-full bg-kitchen-doodle-sidebar border-r border-[#E2D8C7] flex flex-col shadow-2xl">
+            <div className="px-4 py-3.5 border-b border-[#E2D8C7] flex items-center justify-between shrink-0">
+              <BrandLogo compact />
               <button
                 type="button"
-                onClick={() => setShowPinSwitcher(true)}
-                title="Switch Staff via PIN"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#FEF9C3] text-[#92400E] hover:bg-[#FDE047] cursor-pointer"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileNavOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/80 text-[#574E42] hover:text-[#1E1B18] cursor-pointer"
               >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={onOpenLoginPortal}
-                title="Full Login Portal"
-                aria-label="Open full login portal"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#F5EFE2] text-[#6A5F4E] hover:bg-[#EAE0CC] cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-4 w-4" />
               </button>
             </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD2BE] bg-white/80 px-3 py-1.5 text-xs font-semibold text-[#574E42] transition-colors hover:bg-white hover:text-[#1E1B18] cursor-pointer"
-          >
-            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Reset Demo Data</span>
-          </button>
+            {renderSidebarNav()}
+            {renderSidebarFooter()}
+          </aside>
         </div>
+      )}
+
+      {/* Desktop Sticky Full-Height Vertically Scrollable Sidebar */}
+      <aside
+        data-testid="admin-desktop-sidebar"
+        className="hidden lg:flex lg:flex-col lg:w-[272px] shrink-0 lg:sticky lg:top-11 lg:h-[calc(100vh-44px)] bg-kitchen-doodle-sidebar border-r border-[#E2D8C7]"
+      >
+        <div className="px-5 py-4 border-b border-[#E2D8C7]/80 flex items-center justify-between shrink-0">
+          <BrandLogo compact />
+        </div>
+        {renderSidebarNav()}
+        {renderSidebarFooter()}
       </aside>
 
       {/* Right Column: Top Gemini Voice Bar + 33-Screen Router Canvas */}
@@ -705,6 +828,8 @@ function AdminDashboard({
                   onChangeOrderStatus={onChangeOrderStatus}
                   onDeleteOrder={onDeleteOrder}
                   onRecordInvoicePayment={onRecordInvoicePayment}
+                  onCreateSalesInvoiceFromOrder={onCreateSalesInvoiceFromOrder}
+                  onNavigateToInvoices={() => onSelectTab("sales-invoices")}
                   onCloseShiftZReport={onCloseShiftZReport}
                   onOpenNewShift={onOpenNewShift}
                 />
@@ -762,6 +887,7 @@ function AdminDashboard({
                   inventory={inventory}
                   erp={erp}
                   onOpenAddMenuModal={() => onOpenModal("add-item")}
+                  onCreateNewRecipe={onCreateNewRecipe}
                   onUpdateRecipe={onUpdateRecipe}
                   onUpdateMenuPrice={onUpdateMenuPrice}
                   onDeleteMenuItem={onDeleteMenuItem}
@@ -773,6 +899,7 @@ function AdminDashboard({
               {activeTab === "production" && (
                 <ProductionMrpTab
                   menu={menu}
+                  orders={orders}
                   inventory={inventory}
                   suppliers={suppliers}
                   erp={erp}
@@ -793,10 +920,20 @@ function AdminDashboard({
                   highlights={highlights}
                   onOpenReceiveModal={(id) => onOpenModal("receive-stock", id)}
                   onOpenWastageModal={(id) => onOpenModal("log-wastage", id)}
-                  onOpenAddStockModal={() => onOpenModal("add-item")}
+                  onOpenAddStockModal={() => onOpenModal("add-item", { defaultTab: "stock" })}
                   onUpdateInventoryCost={onUpdateInventoryCost}
                   onDeleteInventoryItem={onDeleteInventoryItem}
                   onTransferLocationStock={onTransferLocationStock}
+                />
+              )}
+
+              {activeTab === "material-creation" && (
+                <MaterialCreationTab
+                  materialEntries={erp.materialEntries || []}
+                  suppliers={suppliers}
+                  onAddMaterialEntry={onAddMaterialEntry}
+                  onImportMaterialsCsvFile={onImportMaterialsCsvFile}
+                  onDeleteMaterialEntry={onDeleteMaterialEntry}
                 />
               )}
 
@@ -810,11 +947,14 @@ function AdminDashboard({
                   suppliers={suppliers}
                   wastageLogs={wastageLogs}
                   erp={erp}
+                  adminUser={adminUser}
                   onUpdateRopRule={onUpdateRopRule}
                   onAddUomRule={onAddUomRule}
                   onDeleteUomRule={onDeleteUomRule}
                   onAddBatch={onAddBatch}
                   onToggleBatchQuarantine={onToggleBatchQuarantine}
+                  onConsumeInventoryBatch={onConsumeInventoryBatch}
+                  onUpdateBatchRotationConfig={onUpdateBatchRotationConfig}
                   onLogWastage={onLogWastage}
                   onPostStockTake={onPostStockTake}
                 />
@@ -835,6 +975,7 @@ function AdminDashboard({
                   onApproveDraftPo={onApproveDraftPo}
                   onDeletePo={onDeletePo}
                   onReceivePoGrn={onReceivePoGrn}
+                  onSaveGrnDocument={onSaveGrnDocument}
                   onUpdateAutoPoConfig={onUpdateAutoPoConfig}
                   onRunAutoPoScan={onRunAutoPoScan}
                 />
@@ -846,6 +987,7 @@ function AdminDashboard({
                   inventory={inventory}
                   erp={erp}
                   onOpenAddSupplier={() => onOpenModal("add-supplier")}
+                  onImportSuppliersCsv={onImportSuppliersCsv}
                   onDeleteSupplier={onDeleteSupplier}
                   onAddSupplierMapping={onAddSupplierMapping}
                   onDeleteSupplierMapping={onDeleteSupplierMapping}
@@ -903,6 +1045,7 @@ function AdminDashboard({
                   onUpdateEmployeePin={onUpdateEmployeePin}
                   onDeleteEmployee={onDeleteEmployee}
                   onUpdateSystemSettings={onUpdateSystemSettings}
+                  onUpdateRolePermissions={onUpdateRolePermissions}
                   onDismissAlert={onDismissAlert}
                   onApproveDraftPo={onApproveDraftPo}
                   onNavigateScreen={onSelectTab}

@@ -14,11 +14,19 @@ import { formatPKR, formatRelativeTime } from "../../utils/storeLogic";
 import { FoodArtwork } from "../FoodArtwork";
 const NEXT_STATUS_MAP = {
   Pending: "Preparing",
-  Preparing: "Out for Delivery",
+  Preparing: "Ready",
+  Ready: "Delivered",
   "Out for Delivery": "Delivered",
   Delivered: null,
   Cancelled: null
 };
+function classifyOrderChannel(order) {
+  if (order.source === "Website") return "Online";
+  const src = (order.source || "").toLowerCase();
+  const ful = (order.fulfillmentType || "").toLowerCase();
+  if (src.includes("dine") || ful === "dine-in") return "Dine-In";
+  return "Takeaway";
+}
 function LiveOrdersTab({
   orders,
   initialViewMode = "table",
@@ -32,87 +40,137 @@ function LiveOrdersTab({
   useEffect(() => {
     setViewMode(initialViewMode);
   }, [initialViewMode]);
+
+  const dineInCount = orders.filter((o) => o.status !== "Cancelled" && classifyOrderChannel(o) === "Dine-In").length;
+  const takeawayCount = orders.filter((o) => o.status !== "Cancelled" && classifyOrderChannel(o) === "Takeaway").length;
+  const onlineCount = orders.filter((o) => o.status !== "Cancelled" && classifyOrderChannel(o) === "Online").length;
+  const cancelledCount = orders.filter((o) => o.status === "Cancelled").length;
+
   const filteredOrders = orders.filter((order) => {
-    if (channelFilter === "Website" && order.source !== "Website") return false;
-    if (channelFilter === "POS" && order.source === "Website") return false;
+    if (channelFilter === "Online" && classifyOrderChannel(order) !== "Online") return false;
+    if (channelFilter === "Dine-In" && classifyOrderChannel(order) !== "Dine-In") return false;
+    if (channelFilter === "Takeaway" && classifyOrderChannel(order) !== "Takeaway") return false;
     if (channelFilter === "Cancelled" && order.status !== "Cancelled") return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return order.orderNumber.toLowerCase().includes(q) || order.customerName.toLowerCase().includes(q) || order.whatsappNumber.toLowerCase().includes(q) || order.items.some((i) => i.name.toLowerCase().includes(q));
   });
-  const websiteCount = orders.filter((o) => o.source === "Website").length;
-  const posCount = orders.filter((o) => o.source !== "Website").length;
-  const cancelledCount = orders.filter((o) => o.status === "Cancelled").length;
+
   return <div className="space-y-6 animate-tab-enter">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
-            Live Orders &amp; Kitchen Display (KDS)
+            Unified Omnichannel Order Queue
           </h1>
           <p className="text-sm text-[#574E42] mt-1">
-            Unified Website &amp; POS queue. Marking any order as <strong>Delivered</strong> automatically deducts exact recipe ingredients from Kitchen Inventory.
+            Live Dine-In, Takeaway &amp; Online queue with instant status progression (Pending → Preparing → Ready → Delivered) and automated stock sync.
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <div className="inline-flex rounded-xl bg-white border border-[#E7E0D5] p-1">
             <button
-    type="button"
-    onClick={() => setViewMode("table")}
-    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${viewMode === "table" ? "bg-[#1E1B18] text-[#FDE047]" : "text-[#574E42] hover:text-[#1E1B18]"}`}
-  >
+              type="button"
+              onClick={() => setViewMode("table")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${viewMode === "table" ? "bg-[#1E1B18] text-[#FDE047]" : "text-[#574E42] hover:text-[#1E1B18]"}`}
+            >
               <List className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Order Ledger</span>
             </button>
             <button
-    type="button"
-    onClick={() => setViewMode("kds")}
-    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${viewMode === "kds" ? "bg-[#1E1B18] text-[#FDE047]" : "text-[#574E42] hover:text-[#1E1B18]"}`}
-  >
+              type="button"
+              onClick={() => setViewMode("kds")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${viewMode === "kds" ? "bg-[#1E1B18] text-[#FDE047]" : "text-[#574E42] hover:text-[#1E1B18]"}`}
+            >
               <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Kitchen Display (KDS)</span>
             </button>
           </div>
 
           <button
-    type="button"
-    onClick={onOpenPosModal}
-    className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1E1B18] transition-colors hover:bg-[#FDE047] whitespace-nowrap shrink-0 cursor-pointer"
-  >
+            type="button"
+            onClick={onOpenPosModal}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1E1B18] transition-colors hover:bg-[#FDE047] whitespace-nowrap shrink-0 cursor-pointer"
+          >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Quick POS Order</span>
           </button>
         </div>
       </div>
 
-      {
-    /* Filter Pills + Search */
-  }
+      {/* Strict Live Channel Counters (SRS Pages 5 & 6: Dine-In | Takeaway | Online) */}
+      <div
+        data-testid="live-channel-counters"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+      >
+        <button
+          type="button"
+          onClick={() => setChannelFilter(channelFilter === "Dine-In" ? "All" : "Dine-In")}
+          className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+            channelFilter === "Dine-In"
+              ? "bg-[#FEF9C3] border-[#F59E0B] shadow-xs"
+              : "bg-white border-[#E7E0D5] hover:border-[#1E1B18]"
+          }`}
+        >
+          <p className="text-xs font-bold uppercase tracking-wider text-[#786F63]">Dine-In Count</p>
+          <p className="font-mono text-2xl font-extrabold text-[#1E1B18] mt-1">{dineInCount}</p>
+          <p className="text-[11px] text-[#574E42] mt-0.5">Active counter dine-in orders</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setChannelFilter(channelFilter === "Takeaway" ? "All" : "Takeaway")}
+          className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+            channelFilter === "Takeaway"
+              ? "bg-[#FEF9C3] border-[#F59E0B] shadow-xs"
+              : "bg-white border-[#E7E0D5] hover:border-[#1E1B18]"
+          }`}
+        >
+          <p className="text-xs font-bold uppercase tracking-wider text-[#786F63]">Takeaway Count</p>
+          <p className="font-mono text-2xl font-extrabold text-[#B45309] mt-1">{takeawayCount}</p>
+          <p className="text-[11px] text-[#574E42] mt-0.5">POS takeaway &amp; walk-in pickups</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setChannelFilter(channelFilter === "Online" ? "All" : "Online")}
+          className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+            channelFilter === "Online"
+              ? "bg-[#FEF9C3] border-[#F59E0B] shadow-xs"
+              : "bg-white border-[#E7E0D5] hover:border-[#1E1B18]"
+          }`}
+        >
+          <p className="text-xs font-bold uppercase tracking-wider text-[#786F63]">Online Count</p>
+          <p className="font-mono text-2xl font-extrabold text-[#15803D] mt-1">{onlineCount}</p>
+          <p className="text-[11px] text-[#574E42] mt-0.5">Website storefront &amp; delivery orders</p>
+        </button>
+      </div>
+
+      {/* Filter Pills + Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div
-    role="tablist"
-    aria-label="Filter orders by channel"
-    className="inline-flex items-center gap-1.5 flex-wrap"
-  >
+          role="tablist"
+          aria-label="Filter orders by channel"
+          className="inline-flex items-center gap-1.5 flex-wrap"
+        >
           {[
-    { id: "All", label: "All Orders", count: orders.length },
-    { id: "Website", label: "Website Orders", count: websiteCount },
-    { id: "POS", label: "POS (Dine-in / Walk-in / Phone)", count: posCount },
-    { id: "Cancelled", label: "Cancelled", count: cancelledCount }
-  ].map((tab) => {
-    const active = channelFilter === tab.id;
-    return <button
-      key={tab.id}
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={() => setChannelFilter(tab.id)}
-      className={`rounded-full px-4 py-2 text-xs font-bold transition-colors border whitespace-nowrap cursor-pointer ${active ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]" : "bg-white text-[#574E42] border-[#E7E0D5] hover:border-[#1E1B18]"}`}
-    >
+            { id: "All", label: "All Orders", count: orders.length },
+            { id: "Dine-In", label: "Dine-In", count: dineInCount },
+            { id: "Takeaway", label: "Takeaway", count: takeawayCount },
+            { id: "Online", label: "Online", count: onlineCount },
+            { id: "Cancelled", label: "Cancelled", count: cancelledCount }
+          ].map((tab) => {
+            const active = channelFilter === tab.id;
+            return <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setChannelFilter(tab.id)}
+              className={`rounded-full px-4 py-2 text-xs font-bold transition-colors border whitespace-nowrap cursor-pointer ${active ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]" : "bg-white text-[#574E42] border-[#E7E0D5] hover:border-[#1E1B18]"}`}
+            >
                 {tab.label}{" "}
                 <span className="ml-1 font-mono tabular-nums opacity-75">({tab.count})</span>
               </button>;
-  })}
+          })}
         </div>
 
         <div className="relative w-full sm:w-72">
@@ -318,6 +376,7 @@ function LiveOrdersTab({
     >
                             <option value="Pending">Pending</option>
                             <option value="Preparing">Preparing</option>
+                            <option value="Ready">Ready</option>
                             <option value="Out for Delivery">Out for Delivery</option>
                             <option value="Delivered">Delivered</option>
                             <option value="Cancelled">Cancelled</option>

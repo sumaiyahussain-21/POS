@@ -120,6 +120,27 @@ test("Auto-PO engine supports Mode A (Full Auto-Dispatch) and Mode B (Draft Appr
   });
   assert.equal(modeB.createdPos.length, 1);
   assert.equal(modeB.createdPos[0].status, "Draft (Pending Approval)");
+
+  // Granular Per-Material Override Mode
+  const perMaterial = evaluateAutoPoTriggers({
+    ...baseParams,
+    inventory: state.inventory.filter((i) => i.id === "inv-chicken" || i.id === "inv-cheese"),
+    autoPoConfig: {
+      enabled: true,
+      mode: "draft_approval",
+      applyMode: "per-material",
+      perMaterialModes: {
+        "inv-chicken": "full_auto_dispatch",
+        "inv-cheese": "draft_approval"
+      },
+      dispatchWhatsApp: true
+    }
+  });
+  assert.equal(perMaterial.createdPos.length, 2);
+  const chickenPo = perMaterial.createdPos.find((p) => p.inventoryItemId === "inv-chicken");
+  const cheesePo = perMaterial.createdPos.find((p) => p.inventoryItemId === "inv-cheese");
+  assert.equal(chickenPo.status, "Dispatched");
+  assert.equal(cheesePo.status, "Draft (Pending Approval)");
 });
 
 test("Date-range MRP multiplies daily demand by date span and consolidates by supplier", () => {

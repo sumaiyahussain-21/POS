@@ -87,7 +87,8 @@ function CommandDashboardTab({
   const wastageExpensePkr = wastageLogs.reduce((sum, w) => {
     const inv = invById.get(w.inventoryItemId);
     const rate = erp.planningMeta?.[w.inventoryItemId]?.avgUnitCostPkr ?? inv?.unitCostEstimatePkr ?? 0;
-    return sum + Math.round(w.quantityLost * rate);
+    const qty = Number(w.quantityLost ?? w.quantity ?? 0);
+    return sum + Math.round(qty * rate);
   }, 0);
   const liveFoodCostPct =
     pnl.totalRevenuePkr > 0

@@ -418,10 +418,12 @@ function CartDrawer({
                     href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    data-testid="open-whatsapp-confirmation-link"
                     className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3.5 text-sm font-bold text-white transition-colors hover:bg-[#1EBE5D]"
                   >
                     <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Open WhatsApp Confirmation</span>
+                    <span className="text-xs font-mono opacity-90">(+92 315 2959428)</span>
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   </a>
                 )}
