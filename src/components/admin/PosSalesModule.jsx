@@ -18,6 +18,7 @@ import {
   RefreshCw,
   FileText,
   Lock,
+  Receipt,
   X,
   SlidersHorizontal
 } from "lucide-react";
@@ -29,6 +30,7 @@ import {
   validateAndApplyPromoCode,
   validateSplitPayment
 } from "../../utils/erpExtensions";
+import { downloadSalesInvoicePdf } from "../../utils/invoicePdf";
 
 const POS_CATEGORIES = [
   "All",
@@ -53,9 +55,13 @@ function PosSalesModule({
   onChangeOrderStatus,
   onDeleteOrder,
   onRecordInvoicePayment,
+  onCreateSalesInvoiceFromOrder,
+  onNavigateToInvoices,
   onCloseShiftZReport,
   onOpenNewShift
 }) {
+  const [invoiceCreateBusyId, setInvoiceCreateBusyId] = useState(null);
+  const [ledgerInvoiceNotice, setLedgerInvoiceNotice] = useState(null);
   // ---- Screen 3: POS Checkout Terminal State ----
   const [posType, setPosType] = useState("POS Takeaway"); // 'POS Dine-In' | 'POS Takeaway'
   const [posCategory, setPosCategory] = useState("All");
@@ -750,8 +756,70 @@ function PosSalesModule({
       URL.revokeObjectURL(url);
     };
 
+    const invoiceByOrderKey = new Map();
+    for (const inv of erp?.salesInvoices || []) {
+      if (inv.orderId) invoiceByOrderKey.set(inv.orderId, inv);
+      if (inv.orderNumber) invoiceByOrderKey.set(inv.orderNumber, inv);
+    }
+
+    const handleCreateInvoiceClick = async (order) => {
+      if (!onCreateSalesInvoiceFromOrder) return;
+      setInvoiceCreateBusyId(order.id);
+      setLedgerInvoiceNotice(null);
+      try {
+        const res = await onCreateSalesInvoiceFromOrder(order);
+        if (res?.ok && res.invoice) {
+          setLedgerInvoiceNotice({
+            tone: "success",
+            text: `Invoice ${res.invoice.invoiceNumber} created for #${order.orderNumber} and synced to Sales Invoices & Pay.`,
+            invoiceNumber: res.invoice.invoiceNumber
+          });
+        } else {
+          setLedgerInvoiceNotice({
+            tone: "error",
+            text: res?.error || "Unable to create invoice for this order."
+          });
+        }
+      } finally {
+        setInvoiceCreateBusyId(null);
+      }
+    };
+
     return (
       <div className="space-y-4">
+        {ledgerInvoiceNotice && (
+          <div
+            role="status"
+            data-testid="ledger-invoice-notice"
+            className={`rounded-2xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2 ${
+              ledgerInvoiceNotice.tone === "error"
+                ? "bg-red-50 border-red-200 text-red-800"
+                : "bg-emerald-50 border-emerald-200 text-emerald-900"
+            }`}
+          >
+            <span className="font-semibold">{ledgerInvoiceNotice.text}</span>
+            <div className="flex items-center gap-2">
+              {ledgerInvoiceNotice.tone === "success" && onNavigateToInvoices && (
+                <button
+                  type="button"
+                  data-testid="goto-sales-invoices-btn"
+                  onClick={onNavigateToInvoices}
+                  className="rounded-lg bg-[#1E1B18] px-3 py-1 text-[11px] font-bold text-[#FDE047] hover:bg-[#332E29] cursor-pointer"
+                >
+                  Open Sales Invoices &amp; Pay
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLedgerInvoiceNotice(null)}
+                className="opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 flex-1">
             <div className="relative min-w-[200px] flex-1 max-w-xs">
@@ -778,6 +846,8 @@ function PosSalesModule({
               <option value="All">All Channels</option>
               <option value="Website">Website</option>
               <option value="WhatsApp">WhatsApp</option>
+              <option value="POS (Dine-In)">POS (Dine-In)</option>
+              <option value="POS (Takeaway)">POS (Takeaway)</option>
               <option value="POS Dine-In">POS Dine-In</option>
               <option value="POS Takeaway">POS Takeaway</option>
             </select>
@@ -828,71 +898,101 @@ function PosSalesModule({
                   <th className="px-4 py-3">Payment</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Total</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 text-right">Invoice &amp; Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3EEE6]">
-                {paged.map((o) => (
-                  <tr key={o.id} className="hover:bg-[#FAF6EC]/60">
-                    <td className="px-4 py-3 font-mono font-bold text-[#1E1B18]">
-                      #{o.orderNumber}
-                      {o.tokenNumber && (
-                        <span className="ml-1.5 rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] text-[#92400E]">
-                          {o.tokenNumber}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-[#1E1B18]">{o.customerName}</p>
-                      <p className="text-[11px] text-[#786F63]">{o.fulfillmentType}</p>
-                    </td>
-                    <td className="px-4 py-3">{o.source}</td>
-                    <td className="px-4 py-3 text-[#574E42]">
-                      <p>{o.items.map((it) => `${it.quantity}× ${it.name}`).join(", ")}</p>
-                      {o.status === "Cancelled" && (
-                        <p className="text-[11px] font-semibold text-red-700 mt-0.5">
-                          Cancelled by {o.cancelledBy || "Customer"}
-                          {o.cancelReason ? ` · ${o.cancelReason}` : ""}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 font-semibold">{o.paymentMethod || "Cash"}</td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={o.status}
-                        onChange={(e) => onChangeOrderStatus(o.id, e.target.value)}
-                        className={`rounded-lg border px-2 py-1 text-xs font-semibold cursor-pointer ${
-                          o.status === "Cancelled"
-                            ? "border-red-300 bg-red-50 text-red-700"
-                            : "border-[#D8CFC2] bg-white"
+                {paged.map((o) => {
+                  const linkedInvoice =
+                    invoiceByOrderKey.get(o.id) || invoiceByOrderKey.get(o.orderNumber);
+                  return (
+                    <tr key={o.id} className="hover:bg-[#FAF6EC]/60">
+                      <td className="px-4 py-3 font-mono font-bold text-[#1E1B18]">
+                        #{o.orderNumber}
+                        {o.tokenNumber && (
+                          <span className="ml-1.5 rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] text-[#92400E]">
+                            {o.tokenNumber}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#1E1B18]">{o.customerName}</p>
+                        <p className="text-[11px] text-[#786F63]">{o.fulfillmentType}</p>
+                      </td>
+                      <td className="px-4 py-3">{o.source}</td>
+                      <td className="px-4 py-3 text-[#574E42]">
+                        <p>{o.items.map((it) => `${it.quantity}× ${it.name}`).join(", ")}</p>
+                        {o.status === "Cancelled" && (
+                          <p className="text-[11px] font-semibold text-red-700 mt-0.5">
+                            Cancelled by {o.cancelledBy || "Customer"}
+                            {o.cancelReason ? ` · ${o.cancelReason}` : ""}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-semibold">{o.paymentMethod || "Cash"}</td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={o.status}
+                          onChange={(e) => onChangeOrderStatus(o.id, e.target.value)}
+                          className={`rounded-lg border px-2 py-1 text-xs font-semibold cursor-pointer ${
+                            o.status === "Cancelled"
+                              ? "border-red-300 bg-red-50 text-red-700"
+                              : "border-[#D8CFC2] bg-white"
+                          }`}
+                        >
+                          <option value="Pending">Pending</option>
+                          <option value="Preparing">Preparing</option>
+                          <option value="Ready">Ready</option>
+                          <option value="Delivered">Delivered</option>
+                          <option value="Cancelled">Cancelled</option>
+                        </select>
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-mono font-bold ${
+                          o.status === "Cancelled" ? "line-through text-red-600" : "text-[#1E1B18]"
                         }`}
                       >
-                        <option value="Pending">Pending</option>
-                        <option value="Preparing">Preparing</option>
-                        <option value="Ready">Ready</option>
-                        <option value="Delivered">Delivered</option>
-                        <option value="Cancelled">Cancelled</option>
-                      </select>
-                    </td>
-                    <td
-                      className={`px-4 py-3 text-right font-mono font-bold ${
-                        o.status === "Cancelled" ? "line-through text-red-600" : "text-[#1E1B18]"
-                      }`}
-                    >
-                      {formatPKR(o.totalPkr)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteOrderId(o.id)}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#786F63] hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                        title="Delete order"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        {formatPKR(o.totalPkr)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {o.status !== "Cancelled" &&
+                            (linkedInvoice ? (
+                              <button
+                                type="button"
+                                data-testid={`view-invoice-btn-${o.orderNumber}`}
+                                onClick={() => onNavigateToInvoices?.()}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
+                                title={`Linked to ${linkedInvoice.invoiceNumber}`}
+                              >
+                                <Receipt className="h-3 w-3" />
+                                <span>{linkedInvoice.invoiceNumber}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={invoiceCreateBusyId === o.id}
+                                data-testid={`create-invoice-btn-${o.orderNumber}`}
+                                onClick={() => handleCreateInvoiceClick(o)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#1E1B18] px-2.5 py-1 text-[11px] font-bold text-[#FDE047] hover:bg-[#332E29] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                              >
+                                <Receipt className="h-3 w-3" />
+                                <span>{invoiceCreateBusyId === o.id ? "Creating..." : "Create Invoice"}</span>
+                              </button>
+                            ))}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteOrderId(o.id)}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#786F63] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                            title="Delete order"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {paged.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-4 py-8 text-center text-[#786F63]">
@@ -972,18 +1072,38 @@ function PosSalesModule({
 
   // ==================== SCREEN 6: SALES INVOICES & CUSTOMER PAYMENTS ====================
   if (screen === "sales-invoices") {
-    const invoices = (erp?.salesInvoices || []).filter((inv) => {
-      if (invoiceStatusFilter !== "All" && inv.status !== invoiceStatusFilter) return false;
-      if (invoiceSearch.trim()) {
-        const q = invoiceSearch.toLowerCase();
-        return (
-          inv.invoiceNumber.toLowerCase().includes(q) ||
-          inv.orderNumber.toLowerCase().includes(q) ||
-          inv.customerName.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    const ordersByRef = new Map();
+    for (const o of orders || []) {
+      ordersByRef.set(o.id, o);
+      ordersByRef.set(o.orderNumber, o);
+    }
+
+    const enrichInvoice = (inv) => {
+      const srcOrder = ordersByRef.get(inv.orderId) || ordersByRef.get(inv.orderNumber);
+      return {
+        ...inv,
+        invoiceDate: inv.invoiceDate || String(inv.issuedAt || srcOrder?.createdAt || "").slice(0, 10),
+        customerContact: inv.customerContact || srcOrder?.whatsappNumber || srcOrder?.phoneNumber || "N/A",
+        deliveryAddress: inv.deliveryAddress || srcOrder?.deliveryAddress || "Counter / Dine-In",
+        items: Array.isArray(inv.items) && inv.items.length > 0 ? inv.items : srcOrder?.items || []
+      };
+    };
+
+    const invoices = (erp?.salesInvoices || [])
+      .map(enrichInvoice)
+      .filter((inv) => {
+        if (invoiceStatusFilter === "Paid" && inv.status !== "Paid") return false;
+        if (invoiceStatusFilter === "Unpaid" && (inv.status === "Paid" || inv.status === "Cancelled")) return false;
+        if (invoiceSearch.trim()) {
+          const q = invoiceSearch.toLowerCase();
+          return (
+            inv.invoiceNumber.toLowerCase().includes(q) ||
+            inv.orderNumber.toLowerCase().includes(q) ||
+            inv.customerName.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      });
 
     const totalInvoiced = invoices.reduce((s, i) => s + i.totalPkr, 0);
     const totalCollected = invoices.reduce((s, i) => s + i.paidPkr, 0);
@@ -994,15 +1114,15 @@ function PosSalesModule({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
             <p className="text-xs font-semibold text-[#6B6359]">Total Invoiced Sales</p>
-            <p className="font-mono text-xl font-bold text-[#1E1B18] mt-1">{formatPKR(totalInvoiced)}</p>
+            <p className="font-mono text-xl font-bold text-[#1E1B18] mt-1 tabular-nums">{formatPKR(totalInvoiced)}</p>
           </div>
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
             <p className="text-xs font-semibold text-[#6B6359]">Collected Payments</p>
-            <p className="font-mono text-xl font-bold text-[#15803D] mt-1">{formatPKR(totalCollected)}</p>
+            <p className="font-mono text-xl font-bold text-[#15803D] mt-1 tabular-nums">{formatPKR(totalCollected)}</p>
           </div>
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
             <p className="text-xs font-semibold text-[#6B6359]">Uncollected COD / Balance</p>
-            <p className="font-mono text-xl font-bold text-[#B45309] mt-1">{formatPKR(pendingCod)}</p>
+            <p className="font-mono text-xl font-bold text-[#B45309] mt-1 tabular-nums">{formatPKR(pendingCod)}</p>
           </div>
         </div>
 
@@ -1018,7 +1138,7 @@ function PosSalesModule({
             />
           </div>
           <div className="flex gap-1.5">
-            {["All", "Paid", "Unpaid (COD)"].map((st) => (
+            {["All", "Paid", "Unpaid"].map((st) => (
               <button
                 key={st}
                 type="button"
@@ -1037,10 +1157,10 @@ function PosSalesModule({
 
         <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs" data-testid="sales-invoices-table">
               <thead className="bg-[#FAF6EC] border-b border-[#E7E0D5] text-[#574E42] font-bold">
                 <tr>
-                  <th className="px-4 py-3">Invoice #</th>
+                  <th className="px-4 py-3">Invoice # &amp; Date</th>
                   <th className="px-4 py-3">Order #</th>
                   <th className="px-4 py-3">Customer</th>
                   <th className="px-4 py-3">Method</th>
@@ -1052,14 +1172,20 @@ function PosSalesModule({
               </thead>
               <tbody className="divide-y divide-[#F3EEE6]">
                 {invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-[#FAF6EC]/50">
-                    <td className="px-4 py-3 font-mono font-bold text-[#1E1B18]">{inv.invoiceNumber}</td>
+                  <tr key={inv.id} className="hover:bg-[#FAF6EC]/50" data-testid={`invoice-row-${inv.invoiceNumber}`}>
+                    <td className="px-4 py-3">
+                      <p className="font-mono font-bold text-[#1E1B18]">{inv.invoiceNumber}</p>
+                      <p className="font-mono text-[10px] text-[#7A6F5D]">{inv.invoiceDate}</p>
+                    </td>
                     <td className="px-4 py-3 font-mono">#{inv.orderNumber}</td>
-                    <td className="px-4 py-3 font-semibold">{inv.customerName}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-[#1E1B18]">{inv.customerName}</p>
+                      <p className="text-[10px] text-[#7A6F5D] font-mono">{inv.customerContact}</p>
+                    </td>
                     <td className="px-4 py-3">{inv.paymentMethod}</td>
-                    <td className="px-4 py-3 text-right font-mono">{formatPKR(inv.taxPkr)}</td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums">{formatPKR(inv.taxPkr)}</td>
                     <td
-                      className={`px-4 py-3 text-right font-mono font-bold ${
+                      className={`px-4 py-3 text-right font-mono font-bold tabular-nums ${
                         inv.status === "Cancelled" ? "line-through text-red-600" : ""
                       }`}
                     >
@@ -1078,26 +1204,45 @@ function PosSalesModule({
                         {inv.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right space-x-1.5">
-                      {inv.status !== "Paid" && inv.status !== "Cancelled" && (
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {inv.status !== "Paid" && inv.status !== "Cancelled" && (
+                          <button
+                            type="button"
+                            onClick={() => onRecordInvoicePayment(inv.id)}
+                            className="rounded-lg bg-[#25D366] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#1EBE5D] whitespace-nowrap cursor-pointer"
+                          >
+                            Collect Payment
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => onRecordInvoicePayment(inv.id)}
-                          className="rounded-lg bg-[#25D366] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#1EBE5D] cursor-pointer"
+                          data-testid={`download-invoice-btn-${inv.invoiceNumber}`}
+                          onClick={() => downloadSalesInvoicePdf(inv, erp?.systemSettings)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#1E1B18] px-2.5 py-1 text-[11px] font-bold text-[#FDE047] hover:bg-[#332E29] whitespace-nowrap cursor-pointer"
                         >
-                          Collect Payment
+                          <Download className="h-3 w-3" />
+                          <span>Download Invoice</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setPreviewInvoice(inv)}
-                        className="rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1 text-[11px] font-semibold hover:border-[#1E1B18] cursor-pointer"
-                      >
-                        <FileText className="h-3.5 w-3.5 inline" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewInvoice(inv)}
+                          title="Preview Invoice"
+                          className="rounded-lg border border-[#D8CFC2] bg-white px-2 py-1 text-[11px] font-semibold hover:border-[#1E1B18] cursor-pointer"
+                        >
+                          <FileText className="h-3.5 w-3.5 inline" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
+                {invoices.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-[#786F63]">
+                      No sales invoices match your filter. Generate one from All Sales Orders or POS Checkout.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -1106,48 +1251,94 @@ function PosSalesModule({
         {previewInvoice && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
             <div className="fixed inset-0 bg-[#1E1B18]/45" onClick={() => setPreviewInvoice(null)} />
-            <div className="relative z-10 w-full max-w-md rounded-2xl bg-white border border-[#E7E0D5] p-6 space-y-4 shadow-2xl">
+            <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-[#E7E0D5] p-6 space-y-4 shadow-2xl">
               <div className="flex justify-between items-start border-b border-[#EFE9DF] pb-3">
                 <div>
                   <h3 className="font-display text-lg font-bold text-[#1E1B18]">Tax Sales Invoice</h3>
                   <p className="font-mono text-xs text-[#6B6359]">
-                    {previewInvoice.invoiceNumber} · Order #{previewInvoice.orderNumber}
+                    {previewInvoice.invoiceNumber} · Date {previewInvoice.invoiceDate} · Order #{previewInvoice.orderNumber}
                   </p>
                 </div>
                 <button type="button" onClick={() => setPreviewInvoice(null)} className="cursor-pointer">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-[#6B6359]">Billed To</span>
-                  <span className="font-bold text-[#1E1B18]">{previewInvoice.customerName}</span>
+
+              <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#FAF8F4] border border-[#EFE9DF] p-3 text-xs">
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-[#7A6F5D]">Billed To</p>
+                  <p className="font-bold text-[#1E1B18] mt-0.5">{previewInvoice.customerName}</p>
+                  <p className="font-mono text-[11px] text-[#574E42]">{previewInvoice.customerContact}</p>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#6B6359]">Subtotal</span>
-                  <span className="font-mono">{formatPKR(previewInvoice.subtotalPkr)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#6B6359]">Discount</span>
-                  <span className="font-mono">-{formatPKR(previewInvoice.discountPkr || 0)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#6B6359]">GST / Sales Tax</span>
-                  <span className="font-mono">{formatPKR(previewInvoice.taxPkr)}</span>
-                </div>
-                <div className="flex justify-between pt-2 border-t border-[#E7E0D5] text-sm font-bold">
-                  <span>Total Amount</span>
-                  <span className="font-mono text-[#B45309]">{formatPKR(previewInvoice.totalPkr)}</span>
+                <div className="text-right">
+                  <p className="text-[10px] font-bold uppercase text-[#7A6F5D]">Payment</p>
+                  <p className="font-bold text-[#1E1B18] mt-0.5">{previewInvoice.status}</p>
+                  <p className="text-[11px] text-[#574E42]">{previewInvoice.paymentMethod} ({previewInvoice.channel})</p>
                 </div>
               </div>
+
+              {previewInvoice.items?.length > 0 && (
+                <div className="rounded-xl border border-[#E7E0D5] overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#FAF6EC] text-[10px] uppercase font-bold text-[#574E42]">
+                      <tr>
+                        <th className="px-3 py-2">Item</th>
+                        <th className="px-2 py-2 text-right">Qty</th>
+                        <th className="px-2 py-2 text-right">Unit</th>
+                        <th className="px-3 py-2 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F3EEE6]">
+                      {previewInvoice.items.map((it, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3 py-2 font-semibold text-[#1E1B18]">{it.name}</td>
+                          <td className="px-2 py-2 text-right font-mono">{it.quantity}</td>
+                          <td className="px-2 py-2 text-right font-mono">{formatPKR(it.pricePkr)}</td>
+                          <td className="px-3 py-2 text-right font-mono font-bold">
+                            {formatPKR((Number(it.pricePkr) || 0) * (Number(it.quantity) || 1))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#6B6359]">Subtotal</span>
+                  <span className="font-mono tabular-nums">{formatPKR(previewInvoice.subtotalPkr)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B6359]">Discounts</span>
+                  <span className="font-mono tabular-nums">-{formatPKR(previewInvoice.discountPkr || 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B6359]">Taxes</span>
+                  <span className="font-mono tabular-nums">{formatPKR(previewInvoice.taxPkr)}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-[#E7E0D5] text-sm font-bold">
+                  <span>Grand Total</span>
+                  <span className="font-mono text-[#B45309] tabular-nums">{formatPKR(previewInvoice.totalPkr)}</span>
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => downloadSalesInvoicePdf(previewInvoice, erp?.systemSettings)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F59E0B] hover:bg-[#FDE047] px-4 py-2 text-xs font-bold text-[#1E1B18] cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Invoice (PDF)
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-4 py-2 text-xs font-bold text-[#FDE047] cursor-pointer"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  Print Invoice
+                  Print
                 </button>
               </div>
             </div>

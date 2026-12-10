@@ -12,8 +12,11 @@ import {
   Trash2,
   X
 } from "lucide-react";
-import { formatPKR, formatStockQuantity } from "../../utils/storeLogic";
-import { adjustNumericValue, getSmartPriceStep } from "../../utils/erpLogic";
+import { formatPKR, formatStockQuantity, getPoGrnLineItems } from "../../utils/storeLogic";
+import {
+  calculatePoTotalAmount,
+  calculateReorderPoint
+} from "../../utils/erpLogic";
 import { evaluateAutoPoTriggers } from "../../utils/erpExtensions";
 
 function PurchasingModule({
@@ -28,379 +31,598 @@ function PurchasingModule({
   onApproveDraftPo,
   onDeletePo,
   onReceivePoGrn,
+  onSaveGrnDocument,
   onUpdateAutoPoConfig,
   onRunAutoPoScan
 }) {
-  // ---- Screen 21: Direct Purchase Order State ----
-  const [poInvId, setPoInvId] = useState(inventory[0]?.id || "");
+  // ---- Screen 21: Clean Purchase Order (Single 5-Column Main Table) State ----
+  const defaultDeliveryDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const [selectedPoView, setSelectedPoView] = useState("new"); // "new" | po.id
   const [poSupplierId, setPoSupplierId] = useState(suppliers[0]?.id || "");
-  const [poQty, setPoQty] = useState("25");
-  const [poRate, setPoRate] = useState(String(inventory[0]?.unitCostEstimatePkr || 500));
-  const [poDeliveryDate, setPoDeliveryDate] = useState(
-    new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
-  );
-  const [poFilter, setPoFilter] = useState("All");
+  const [poDraftRows, setPoDraftRows] = useState(() => {
+    const first = inventory[0];
+    const qty = first?.reorderQuantity || 20;
+    const rate = first?.unitCostEstimatePkr || 880;
+    return [
+      {
+        rowId: "po-row-1",
+        inventoryItemId: first?.id || "",
+        materialName: first?.name || "",
+        quantity: String(qty),
+        deliveryDate: defaultDeliveryDate,
+        unit: first?.unit || "kg",
+        unitPricePkr: rate,
+        netPricePkr: String(Math.round(qty * rate))
+      }
+    ];
+  });
   const [pdfPreviewPo, setPdfPreviewPo] = useState(null);
   const [confirmDeletePoId, setConfirmDeletePoId] = useState(null);
 
-  // ---- Screen 22: GRN State ----
+  // ---- Screen 22: GRN State (SRS Page 13 — Manual GR entry vs Purchase Order entry) ----
+  const [grnType, setGrnType] = useState("Purchase Order entry");
   const [grnPoId, setGrnPoId] = useState(
     () => erp?.purchaseOrders?.find((p) => p.status !== "Fully Received")?.id || ""
   );
-  const [grnAcceptedQty, setGrnAcceptedQty] = useState("15");
-  const [grnRejectedQty, setGrnRejectedQty] = useState("0");
+  const [poRowQtyOverrides, setPoRowQtyOverrides] = useState({});
+  const [poRowRejectedOverrides, setPoRowRejectedOverrides] = useState({});
+  const [manualSupplierId, setManualSupplierId] = useState(suppliers[0]?.id || "");
+  const [manualPaymentStatus, setManualPaymentStatus] = useState("Credit");
+  const [manualRows, setManualRows] = useState(() => {
+    const first = inventory[0];
+    return [
+      {
+        rowId: "manual-1",
+        inventoryItemId: first?.id || "",
+        materialName: first?.name || "",
+        qty: "10",
+        rejectedQty: "0",
+        unit: first?.unit || "kg",
+        batchNumber: `BCH-MAN-${new Date().toISOString().slice(5, 10).replace("-", "")}A`,
+        unitPricePkr: first?.unitCostEstimatePkr || 450
+      }
+    ];
+  });
   const [grnLocation, setGrnLocation] = useState("Cold Storage");
   const [grnExpiry, setGrnExpiry] = useState(
     new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
   );
+  const [lastSavedGrn, setLastSavedGrn] = useState(null);
 
   const supById = new Map(suppliers.map((s) => [s.id, s]));
 
-  // ==================== SCREEN 21: ALL PURCHASE ORDERS LEDGER (DIRECT POs ONLY — NO RFQ) ====================
+  // ==================== SCREEN 21: CLEAN PURCHASE ORDER (5-COLUMN SINGLE TABLE — NO TAX/DISCOUNT) ====================
   if (screen === "purchase-orders") {
-    const pos = (erp?.purchaseOrders || []).filter((p) => poFilter === "All" || p.status === poFilter);
+    const allPos = erp?.purchaseOrders || [];
+    const activeSavedPo = selectedPoView !== "new" ? allPos.find((p) => p.id === selectedPoView) || null : null;
+    const isNewMode = !activeSavedPo;
+    const uomOptions = ["kg", "litre", "L", "pcs", "pieces", "slices", "cans", "boxes", "cartons", "g", "ml"];
+
+    const handleAddPoRow = () => {
+      const nextInv = inventory[poDraftRows.length % Math.max(1, inventory.length)] || inventory[0];
+      const qty = nextInv?.reorderQuantity || 10;
+      const rate = erp?.planningMeta?.[nextInv?.id]?.avgUnitCostPkr ?? nextInv?.unitCostEstimatePkr ?? 450;
+      setPoDraftRows((prev) => [
+        ...prev,
+        {
+          rowId: `po-row-${Date.now()}-${prev.length}`,
+          inventoryItemId: nextInv?.id || "",
+          materialName: nextInv?.name || "",
+          quantity: String(qty),
+          deliveryDate: defaultDeliveryDate,
+          unit: nextInv?.unit || "kg",
+          unitPricePkr: rate,
+          netPricePkr: String(Math.round(qty * rate))
+        }
+      ]);
+    };
+
+    const handleUpdateDraftRow = (rowId, field, value) => {
+      setPoDraftRows((prev) =>
+        prev.map((row) => {
+          if (row.rowId !== rowId) return row;
+          if (field === "inventoryItemId") {
+            const inv = inventory.find((i) => i.id === value);
+            if (!inv) return row;
+            const rate = erp?.planningMeta?.[inv.id]?.avgUnitCostPkr ?? inv.unitCostEstimatePkr ?? 450;
+            const qtyNum = Math.max(1, Number(row.quantity) || inv.reorderQuantity || 10);
+            return {
+              ...row,
+              inventoryItemId: inv.id,
+              materialName: inv.name,
+              unit: inv.unit,
+              unitPricePkr: rate,
+              netPricePkr: String(Math.round(qtyNum * rate))
+            };
+          }
+          if (field === "quantity") {
+            const qtyNum = Math.max(0, Number(value) || 0);
+            return {
+              ...row,
+              quantity: value,
+              netPricePkr: String(Math.round(qtyNum * (Number(row.unitPricePkr) || 0)))
+            };
+          }
+          if (field === "netPricePkr") {
+            const netNum = Math.max(0, Number(value) || 0);
+            const qtyNum = Math.max(1, Number(row.quantity) || 1);
+            return {
+              ...row,
+              netPricePkr: value,
+              unitPricePkr: Math.round(netNum / qtyNum)
+            };
+          }
+          return { ...row, [field]: value };
+        })
+      );
+    };
+
+    const handleRemoveDraftRow = (rowId) => {
+      setPoDraftRows((prev) => (prev.length > 1 ? prev.filter((r) => r.rowId !== rowId) : prev));
+    };
+
+    const handleSaveNewPo = (e) => {
+      e.preventDefault();
+      const sup = supById.get(poSupplierId) || suppliers[0];
+      const validLines = poDraftRows
+        .map((r) => {
+          const inv = inventory.find((i) => i.id === r.inventoryItemId) || inventory[0];
+          const qty = Math.max(1, Number(r.quantity) || 1);
+          const netPrice = Math.max(1, Math.round(Number(r.netPricePkr) || 0));
+          return {
+            inventoryItemId: inv?.id || r.inventoryItemId,
+            materialName: inv?.name || r.materialName,
+            orderedQuantity: qty,
+            receivedQuantity: 0,
+            deliveryDate: r.deliveryDate || defaultDeliveryDate,
+            unit: r.unit || inv?.unit || "kg",
+            unitPricePkr: Math.max(1, Math.round(netPrice / qty)),
+            netPricePkr: netPrice
+          };
+        })
+        .filter((l) => l.materialName);
+
+      if (!sup || validLines.length === 0) return;
+
+      const createdPoId = onCreateDirectPo({
+        supplierId: sup.id,
+        inventoryItemId: validLines[0].inventoryItemId,
+        orderedQuantity: validLines[0].orderedQuantity,
+        unit: validLines[0].unit,
+        unitPricePkr: validLines[0].unitPricePkr,
+        netPricePkr: validLines[0].netPricePkr,
+        expectedDeliveryDate: validLines[0].deliveryDate,
+        items: validLines
+      });
+
+      if (createdPoId) {
+        setSelectedPoView(createdPoId);
+      }
+      const first = inventory[0];
+      const qty = first?.reorderQuantity || 20;
+      const rate = first?.unitCostEstimatePkr || 880;
+      setPoDraftRows([
+        {
+          rowId: `po-row-${Date.now()}`,
+          inventoryItemId: first?.id || "",
+          materialName: first?.name || "",
+          quantity: String(qty),
+          deliveryDate: defaultDeliveryDate,
+          unit: first?.unit || "kg",
+          unitPricePkr: rate,
+          netPricePkr: String(Math.round(qty * rate))
+        }
+      ]);
+    };
+
+    const savedPoRows = activeSavedPo
+      ? Array.isArray(activeSavedPo.items) && activeSavedPo.items.length > 0
+        ? activeSavedPo.items.map((line, idx) => ({
+            rowId: `${activeSavedPo.id}-line-${idx}`,
+            materialName: line.materialName,
+            quantity: line.orderedQuantity,
+            deliveryDate: line.deliveryDate || activeSavedPo.expectedDeliveryDate,
+            unit: line.unit || activeSavedPo.unit,
+            netPricePkr: Number(line.netPricePkr ?? Math.round((line.orderedQuantity || 0) * (line.unitPricePkr || 0)))
+          }))
+        : [
+            {
+              rowId: `${activeSavedPo.id}-single`,
+              materialName: activeSavedPo.materialName,
+              quantity: activeSavedPo.orderedQuantity,
+              deliveryDate: activeSavedPo.expectedDeliveryDate,
+              unit: activeSavedPo.unit,
+              netPricePkr: Number(activeSavedPo.totalPkr ?? Math.round(activeSavedPo.orderedQuantity * activeSavedPo.unitPricePkr))
+            }
+          ]
+      : [];
+
+    const displayedTotalAmount = isNewMode
+      ? calculatePoTotalAmount(poDraftRows)
+      : calculatePoTotalAmount(savedPoRows);
 
     const buildPoWhatsappHref = (po) => {
       const sup = supById.get(po.supplierId);
       const cleanPhone = (sup?.phoneNumber || "923004112233").replace(/[^\d]/g, "");
-      const msg = `Assalam-o-Alaikum ${po.supplierName}! Official BiteFlow Burgers Direct Purchase Order ${po.poNumber}:\n- Material: ${po.materialName}\n- Qty: ${po.orderedQuantity} ${po.unit}\n- Contract Rate: ${formatPKR(po.unitPricePkr)}/${po.unit}\n- Total: ${formatPKR(po.totalPkr)}\n- Expected Delivery: ${po.expectedDeliveryDate}\nPlease confirm dispatch.`;
+      const lines =
+        Array.isArray(po.items) && po.items.length > 0
+          ? po.items
+              .map(
+                (l) =>
+                  `- ${l.materialName}: ${l.orderedQuantity} ${l.unit} | Delivery: ${l.deliveryDate || po.expectedDeliveryDate} | Net Price: ${formatPKR(l.netPricePkr ?? l.orderedQuantity * l.unitPricePkr)}`
+              )
+              .join("\n")
+          : `- ${po.materialName}: ${po.orderedQuantity} ${po.unit} | Delivery: ${po.expectedDeliveryDate} | Net Price: ${formatPKR(po.totalPkr)}`;
+      const msg = `Assalam-o-Alaikum ${po.supplierName}! BiteFlow Burgers Purchase Order ${po.poNumber}:\n${lines}\nTotal Amount: ${formatPKR(po.totalPkr)}\nPlease confirm delivery.`;
       return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
     };
 
     const buildPoMailtoHref = (po) => {
-      const subject = `BiteFlow Burgers Purchase Order ${po.poNumber} — ${po.materialName}`;
-      const body = `Official Direct Purchase Order ${po.poNumber}\nSupplier: ${po.supplierName}\nItem: ${po.materialName}\nQuantity: ${po.orderedQuantity} ${po.unit}\nRate: ${formatPKR(po.unitPricePkr)}\nTotal: ${formatPKR(po.totalPkr)}\nExpected Delivery: ${po.expectedDeliveryDate}`;
+      const subject = `BiteFlow Burgers Purchase Order ${po.poNumber}`;
+      const body = `Purchase Order ${po.poNumber}\nSupplier: ${po.supplierName}\nDelivery Date: ${po.expectedDeliveryDate}\nTotal Amount: ${formatPKR(po.totalPkr)}`;
       return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     };
 
     return (
       <div className="space-y-5 animate-tab-enter">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
-            All Purchase Orders Ledger (Direct POs)
-          </h1>
-          <p className="text-sm text-[#574E42] mt-1">
-            Streamlined Direct Purchase Orders with contracted vendor pricing, printable PO PDF preview, and 1-click WhatsApp &amp; Email dispatch.
-          </p>
-        </div>
-
-        {/* Create Direct PO Form */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const item = inventory.find((i) => i.id === poInvId);
-            const sup = supById.get(poSupplierId) || suppliers[0];
-            if (!item || !sup) return;
-            onCreateDirectPo({
-              inventoryItemId: item.id,
-              supplierId: sup.id,
-              orderedQuantity: Math.max(1, Number(poQty) || 10),
-              unitPricePkr: Math.max(1, Number(poRate) || item.unitCostEstimatePkr),
-              expectedDeliveryDate: poDeliveryDate
-            });
-          }}
-          className="rounded-2xl bg-white border border-[#E7E0D5] p-4 grid grid-cols-2 lg:grid-cols-6 gap-2.5 items-end text-xs"
-        >
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <label className="block font-bold text-[#574E42] mb-1">Raw Material</label>
-            <select
-              value={poInvId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setPoInvId(nextId);
-                const found = inventory.find((i) => i.id === nextId);
-                if (found) {
-                  setPoSupplierId(found.supplierId);
-                  setPoRate(String(erp?.planningMeta?.[found.id]?.avgUnitCostPkr ?? found.unitCostEstimatePkr));
-                  setPoQty(String(found.reorderQuantity || 20));
-                }
-              }}
-              className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-2.5 py-2"
-            >
-              {inventory.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name} ({i.unit})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#574E42] mb-1">Supplier</label>
-            <select
-              value={poSupplierId}
-              onChange={(e) => setPoSupplierId(e.target.value)}
-              className="w-full rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
-            >
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold text-[#574E42] mb-1">Order Qty</label>
-            <input
-              type="number"
-              min={1}
-              value={poQty}
-              onChange={(e) => setPoQty(e.target.value)}
-              className="w-full rounded-xl border border-[#D8CFC2] px-2.5 py-2 font-mono font-bold"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-[#574E42] mb-1">Rate (PKR)</label>
-            <input
-              type="number"
-              min={1}
-              value={poRate}
-              onChange={(e) => setPoRate(e.target.value)}
-              className="w-full rounded-xl border border-[#D8CFC2] px-2.5 py-2 font-mono font-bold"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-[#574E42] mb-1">Expected Date</label>
-            <input
-              type="date"
-              value={poDeliveryDate}
-              onChange={(e) => setPoDeliveryDate(e.target.value)}
-              className="w-full rounded-xl border border-[#D8CFC2] px-2.5 py-2 font-mono"
-            />
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
+              Purchase Order (PO)
+            </h1>
+            <p className="text-sm text-[#574E42] mt-1">
+              Clean material order sheet with Net Price and Total Amount. Supplier discounts and taxes are recorded later on the Supplier Invoice screen.
+            </p>
           </div>
           <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F59E0B] py-2 text-xs font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer"
+            type="button"
+            data-testid="new-po-btn"
+            onClick={() => setSelectedPoView("new")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+              isNewMode
+                ? "bg-[#1E1B18] text-[#FDE047]"
+                : "bg-[#F59E0B] text-[#1E1B18] hover:bg-[#FDE047]"
+            }`}
           >
             <Plus className="h-3.5 w-3.5" />
-            Issue Direct PO
+            New Purchase Order
           </button>
-        </form>
+        </div>
 
-        {/* Filter Chips */}
-        <div className="flex flex-wrap gap-1.5">
-          {["All", "Draft", "Sent", "Partially Received", "Fully Received"].map((st) => (
+        {/* Minimal PO Switcher Bar */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-[#786F63] mr-1">Saved POs ({allPos.length}):</span>
+          {allPos.map((po) => (
             <button
-              key={st}
+              key={po.id}
               type="button"
-              onClick={() => setPoFilter(st)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold border cursor-pointer ${
-                poFilter === st
+              data-testid={`select-po-${po.poNumber}`}
+              onClick={() => setSelectedPoView(po.id)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-semibold border transition-colors cursor-pointer ${
+                selectedPoView === po.id
                   ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]"
-                  : "bg-white text-[#574E42] border-[#E7E0D5]"
+                  : "bg-white text-[#574E42] border-[#E7E0D5] hover:border-[#1E1B18]"
               }`}
             >
-              {st}
+              <span className="font-mono font-bold">{po.poNumber}</span>
+              <span className="opacity-80">· {po.supplierName.split(" ")[0]}</span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                  po.status === "Fully Received"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : po.status === "Draft"
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-blue-100 text-blue-800"
+                }`}
+              >
+                {po.status}
+              </span>
             </button>
           ))}
         </div>
 
-        {/* Purchase Orders Table */}
-        <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
+        {/* Single Clean Main Purchase Order Table */}
+        <form
+          onSubmit={handleSaveNewPo}
+          className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden shadow-xs"
+        >
+          {/* Compact Top Context Strip */}
+          <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-[#FAF6EC] flex flex-wrap items-center justify-between gap-3 text-xs">
+            {isNewMode ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="font-bold text-[#574E42]" htmlFor="po-supplier-select">
+                    Supplier:
+                  </label>
+                  <select
+                    id="po-supplier-select"
+                    data-testid="po-supplier-select"
+                    value={poSupplierId}
+                    onChange={(e) => setPoSupplierId(e.target.value)}
+                    className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-1.5 font-semibold text-[#1E1B18]"
+                  >
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  data-testid="po-add-row-btn"
+                  onClick={handleAddPoRow}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#1E1B18] px-3 py-1.5 text-xs font-bold text-[#FDE047] hover:bg-[#322D27] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Row
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-mono text-sm font-extrabold text-[#1E1B18]">
+                    {activeSavedPo.poNumber}
+                  </span>
+                  <span className="text-[#574E42] font-semibold">{activeSavedPo.supplierName}</span>
+                  <span
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                      activeSavedPo.status === "Fully Received"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : activeSavedPo.status === "Draft"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-blue-100 text-blue-800"
+                    }`}
+                  >
+                    {activeSavedPo.status}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeSavedPo.status === "Draft" && (
+                    <button
+                      type="button"
+                      onClick={() => onApproveDraftPo(activeSavedPo.id)}
+                      className="rounded-lg bg-[#1E1B18] px-3 py-1.5 text-[11px] font-bold text-[#FDE047] cursor-pointer"
+                    >
+                      Approve &amp; Send
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPdfPreviewPo(activeSavedPo)}
+                    title="Print / PDF Preview"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 text-[11px] font-bold hover:border-[#1E1B18] cursor-pointer"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    PDF
+                  </button>
+                  <a
+                    href={buildPoWhatsappHref(activeSavedPo)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Send PO via WhatsApp"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1EBE5D]"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    WhatsApp
+                  </a>
+                  <a
+                    href={buildPoMailtoHref(activeSavedPo)}
+                    title="Send PO via Email"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8]"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    Email
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeletePoId(activeSavedPo.id)}
+                    title="Delete PO"
+                    className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Exact 5-Column Main Table: Material | Quantity | Delivery Date | Unit of Measurement (UoM) | Net Price */}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#FAF6EC] border-b border-[#E7E0D5] text-[#574E42] font-bold">
+            <table className="w-full text-left text-xs" data-testid="po-main-table">
+              <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
                 <tr>
-                  <th className="px-4 py-3">PO #</th>
-                  <th className="px-4 py-3">Material &amp; Supplier</th>
-                  <th className="px-4 py-3 text-center">Qty (− / +)</th>
-                  <th className="px-4 py-3 text-center">Rate (− / +)</th>
-                  <th className="px-4 py-3 text-right">Received / Total</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Dispatch &amp; Actions</th>
+                  <th className="px-5 py-3.5">Material</th>
+                  <th className="px-4 py-3.5 w-32">Quantity</th>
+                  <th className="px-4 py-3.5 w-44">Delivery Date</th>
+                  <th className="px-4 py-3.5 w-44">Unit of Measurement (UoM)</th>
+                  <th className="px-5 py-3.5 text-right w-48">Net Price (PKR)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3EEE6]">
-                {pos.map((po) => (
-                  <tr key={po.id} className="hover:bg-[#FAF6EC]/50">
-                    <td className="px-4 py-3 font-mono font-bold text-[#1E1B18]">
-                      {po.poNumber}
-                      {po.source && (
-                        <span className="block text-[10px] font-sans text-[#786F63]">{po.source}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-bold text-[#1E1B18]">{po.materialName}</p>
-                      <p className="text-[11px] text-[#6B6359]">
-                        {po.supplierName} · Due {po.expectedDeliveryDate}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <div className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0D5] bg-[#FAF8F4] p-0.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdatePo(po.id, {
-                              orderedQuantity: adjustNumericValue(po.orderedQuantity, -1, 1)
-                            })
-                          }
-                          className="h-6 w-6 rounded bg-white border border-[#E7E0D5] flex items-center justify-center cursor-pointer"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="min-w-[46px] font-mono font-bold">
-                          {po.orderedQuantity} {po.unit}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdatePo(po.id, {
-                              orderedQuantity: adjustNumericValue(po.orderedQuantity, 1, 1)
-                            })
-                          }
-                          className="h-6 w-6 rounded bg-white border border-[#E7E0D5] flex items-center justify-center cursor-pointer"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <div className="inline-flex items-center gap-1 rounded-lg border border-[#E7E0D5] bg-[#FAF8F4] p-0.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdatePo(po.id, {
-                              unitPricePkr: adjustNumericValue(
-                                po.unitPricePkr,
-                                -getSmartPriceStep(po.unitPricePkr),
-                                1
-                              )
-                            })
-                          }
-                          className="h-6 w-6 rounded bg-white border border-[#E7E0D5] flex items-center justify-center cursor-pointer"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="min-w-[66px] font-mono font-bold">
-                          {formatPKR(po.unitPricePkr)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdatePo(po.id, {
-                              unitPricePkr: adjustNumericValue(
-                                po.unitPricePkr,
-                                getSmartPriceStep(po.unitPricePkr),
-                                1
-                              )
-                            })
-                          }
-                          className="h-6 w-6 rounded bg-white border border-[#E7E0D5] flex items-center justify-center cursor-pointer"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono">
-                      <span className="font-bold text-[#1E1B18]">{formatPKR(po.totalPkr)}</span>
-                      <span className="block text-[10px] text-[#6B6359]">
-                        Rec: {po.receivedQuantity}/{po.orderedQuantity} {po.unit}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
-                          po.status === "Fully Received"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : po.status === "Draft"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-blue-100 text-blue-800"
-                        }`}
-                      >
-                        {po.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        {po.status === "Draft" && (
-                          <button
-                            type="button"
-                            onClick={() => onApproveDraftPo(po.id)}
-                            className="rounded-lg bg-[#1E1B18] px-2.5 py-1 text-[11px] font-bold text-[#FDE047] cursor-pointer"
+                {isNewMode
+                  ? poDraftRows.map((row, idx) => (
+                      <tr key={row.rowId} className="hover:bg-[#FAF6EC]/40">
+                        <td className="px-5 py-3">
+                          <select
+                            aria-label={`Material row ${idx + 1}`}
+                            value={row.inventoryItemId}
+                            onChange={(e) => handleUpdateDraftRow(row.rowId, "inventoryItemId", e.target.value)}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-semibold text-[#1E1B18]"
                           >
-                            Approve &amp; Send
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setPdfPreviewPo(po)}
-                          title="PO PDF Preview"
-                          className="rounded-lg border border-[#D8CFC2] bg-white p-1.5 hover:border-[#1E1B18] cursor-pointer"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                        </button>
-                        <a
-                          href={buildPoWhatsappHref(po)}
-                          target="_blank"
-                          rel="noreferrer"
-                          title="Send PO via WhatsApp"
-                          className="rounded-lg bg-[#25D366] p-1.5 text-white hover:bg-[#1EBE5D]"
-                        >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                        </a>
-                        <a
-                          href={buildPoMailtoHref(po)}
-                          title="Send PO via Email"
-                          className="rounded-lg bg-[#2563EB] p-1.5 text-white hover:bg-[#1D4ED8]"
-                        >
-                          <Mail className="h-3.5 w-3.5" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeletePoId(po.id)}
-                          title="Delete PO"
-                          className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                            {inventory.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3">
+                          <input
+                            type="number"
+                            min={1}
+                            step="any"
+                            aria-label={`Quantity row ${idx + 1}`}
+                            value={row.quantity}
+                            onChange={(e) => handleUpdateDraftRow(row.rowId, "quantity", e.target.value)}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-mono font-bold text-[#1E1B18]"
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <input
+                            type="date"
+                            aria-label={`Delivery Date row ${idx + 1}`}
+                            value={row.deliveryDate}
+                            onChange={(e) => handleUpdateDraftRow(row.rowId, "deliveryDate", e.target.value)}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-mono text-[#1E1B18]"
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            aria-label={`Unit of Measurement row ${idx + 1}`}
+                            value={row.unit}
+                            onChange={(e) => handleUpdateDraftRow(row.rowId, "unit", e.target.value)}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-semibold text-[#1E1B18]"
+                          >
+                            {[...new Set([row.unit, ...uomOptions])].map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-2 w-full">
+                            <input
+                              type="number"
+                              min={1}
+                              aria-label={`Net Price row ${idx + 1}`}
+                              value={row.netPricePkr}
+                              onChange={(e) => handleUpdateDraftRow(row.rowId, "netPricePkr", e.target.value)}
+                              className="w-32 rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-right font-mono font-bold text-[#1E1B18]"
+                            />
+                            {poDraftRows.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Remove row ${idx + 1}`}
+                                onClick={() => handleRemoveDraftRow(row.rowId)}
+                                className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  : savedPoRows.map((row) => (
+                      <tr key={row.rowId} className="hover:bg-[#FAF6EC]/40">
+                        <td className="px-5 py-3.5 font-bold text-[#1E1B18]">{row.materialName}</td>
+                        <td className="px-4 py-3.5 font-mono font-bold text-[#1E1B18]">{row.quantity}</td>
+                        <td className="px-4 py-3.5 font-mono text-[#574E42]">{row.deliveryDate}</td>
+                        <td className="px-4 py-3.5 font-semibold text-[#574E42]">{row.unit}</td>
+                        <td className="px-5 py-3.5 text-right font-mono font-bold text-[#1E1B18]">
+                          {formatPKR(row.netPricePkr)}
+                        </td>
+                      </tr>
+                    ))}
               </tbody>
+
+              {/* Summary Footer: Total Amount */}
+              <tfoot className="bg-[#FAF6EC] border-t-2 border-[#E7E0D5]" data-testid="po-summary-footer">
+                <tr>
+                  <td colSpan={4} className="px-5 py-4 text-right font-display text-sm font-extrabold text-[#1E1B18]">
+                    Total Amount
+                  </td>
+                  <td
+                    className="px-5 py-4 text-right font-mono text-base font-extrabold text-[#B45309] whitespace-nowrap"
+                    data-testid="po-total-amount"
+                  >
+                    {formatPKR(displayedTotalAmount)}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
-        </div>
 
-        {/* Printable PO PDF Preview Modal */}
+          {isNewMode && (
+            <div className="px-5 py-3.5 border-t border-[#EFE9DF] bg-white flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[#6B6359]">
+                {poDraftRows.length} material line(s) · No tax or discount applied at PO stage.
+              </p>
+              <button
+                type="submit"
+                data-testid="save-po-btn"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F59E0B] px-5 py-2.5 text-xs font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer shadow-xs"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Save Purchase Order
+              </button>
+            </div>
+          )}
+        </form>
+
+        {/* Printable PO PDF Preview Modal (Clean 5-Column Format) */}
         {pdfPreviewPo && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
             <div className="fixed inset-0 bg-[#1E1B18]/45" onClick={() => setPdfPreviewPo(null)} />
-            <div className="relative z-10 w-full max-w-lg rounded-2xl bg-white p-6 border border-[#E7E0D5] shadow-2xl space-y-4">
+            <div className="relative z-10 w-full max-w-2xl rounded-2xl bg-white p-6 border border-[#E7E0D5] shadow-2xl space-y-4">
               <div className="flex justify-between items-start border-b border-[#EFE9DF] pb-3">
                 <div>
-                  <p className="text-[11px] font-bold uppercase text-[#B45309]">BiteFlow Burgers · Official Direct PO</p>
+                  <p className="text-[11px] font-bold uppercase text-[#B45309]">BiteFlow Burgers · Official Purchase Order</p>
                   <h3 className="font-display text-lg font-extrabold text-[#1E1B18]">
-                    Purchase Order {pdfPreviewPo.poNumber}
+                    {pdfPreviewPo.poNumber} · {pdfPreviewPo.supplierName}
                   </h3>
                 </div>
                 <button type="button" onClick={() => setPdfPreviewPo(null)} className="cursor-pointer">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <span className="text-[#6B6359] block">Supplier</span>
-                  <strong className="text-[#1E1B18]">{pdfPreviewPo.supplierName}</strong>
-                </div>
-                <div>
-                  <span className="text-[#6B6359] block">Expected Delivery</span>
-                  <strong className="font-mono">{pdfPreviewPo.expectedDeliveryDate}</strong>
-                </div>
-                <div>
-                  <span className="text-[#6B6359] block">Material</span>
-                  <strong className="text-[#1E1B18]">{pdfPreviewPo.materialName}</strong>
-                </div>
-                <div>
-                  <span className="text-[#6B6359] block">Payment Terms</span>
-                  <strong>{pdfPreviewPo.paymentTerms || "Net 7 Days"}</strong>
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#FAF6EC] border border-[#E7E0D5] p-3 flex justify-between items-center text-sm font-bold">
-                <span>
-                  {pdfPreviewPo.orderedQuantity} {pdfPreviewPo.unit} × {formatPKR(pdfPreviewPo.unitPricePkr)}
-                </span>
-                <span className="font-mono text-base text-[#B45309]">{formatPKR(pdfPreviewPo.totalPkr)}</span>
-              </div>
+              <table className="w-full text-left text-xs border border-[#E7E0D5] rounded-xl overflow-hidden">
+                <thead className="bg-[#FAF6EC] text-[#574E42] font-bold">
+                  <tr>
+                    <th className="px-3 py-2">Material</th>
+                    <th className="px-3 py-2">Quantity</th>
+                    <th className="px-3 py-2">Delivery Date</th>
+                    <th className="px-3 py-2">UoM</th>
+                    <th className="px-3 py-2 text-right">Net Price</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3EEE6]">
+                  {(Array.isArray(pdfPreviewPo.items) && pdfPreviewPo.items.length > 0
+                    ? pdfPreviewPo.items
+                    : [
+                        {
+                          materialName: pdfPreviewPo.materialName,
+                          orderedQuantity: pdfPreviewPo.orderedQuantity,
+                          deliveryDate: pdfPreviewPo.expectedDeliveryDate,
+                          unit: pdfPreviewPo.unit,
+                          netPricePkr: pdfPreviewPo.totalPkr
+                        }
+                      ]
+                  ).map((l, i) => (
+                    <tr key={i}>
+                      <td className="px-3 py-2 font-semibold">{l.materialName}</td>
+                      <td className="px-3 py-2 font-mono">{l.orderedQuantity}</td>
+                      <td className="px-3 py-2 font-mono">{l.deliveryDate || pdfPreviewPo.expectedDeliveryDate}</td>
+                      <td className="px-3 py-2">{l.unit || pdfPreviewPo.unit}</td>
+                      <td className="px-3 py-2 text-right font-mono font-bold">
+                        {formatPKR(l.netPricePkr ?? Math.round(l.orderedQuantity * l.unitPricePkr))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-[#FAF6EC] border-t border-[#E7E0D5] font-bold">
+                  <tr>
+                    <td colSpan={4} className="px-3 py-2.5 text-right">
+                      Total Amount
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono text-[#B45309]">
+                      {formatPKR(pdfPreviewPo.totalPkr)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
               <div className="flex flex-wrap justify-end gap-2">
                 <a
                   href={buildPoWhatsappHref(pdfPreviewPo)}
@@ -409,7 +631,7 @@ function PurchasingModule({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2 text-xs font-bold text-white"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
-                  WhatsApp PDF Summary
+                  WhatsApp PO
                 </a>
                 <button
                   type="button"
@@ -442,6 +664,7 @@ function PurchasingModule({
                   type="button"
                   onClick={() => {
                     onDeletePo(confirmDeletePoId);
+                    if (selectedPoView === confirmDeletePoId) setSelectedPoView("new");
                     setConfirmDeletePoId(null);
                   }}
                   className="rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white cursor-pointer"
@@ -456,127 +679,486 @@ function PurchasingModule({
     );
   }
 
-  // ==================== SCREEN 22: GOODS RECEIPT NOTE (GRN) ====================
+  // ==================== SCREEN 22: GOODS RECEIPT NOTE (GRN) — SRS PAGES 10 & 13 ====================
   if (screen === "grn-receiving") {
     const receivablePos = (erp?.purchaseOrders || []).filter((p) => p.status !== "Fully Received");
     const activePo = receivablePos.find((p) => p.id === grnPoId) || receivablePos[0] || null;
+    const poFetchedRows = activePo ? getPoGrnLineItems(activePo) : [];
+
+    const handleAddManualRow = () => {
+      const nextItem = inventory[manualRows.length % Math.max(1, inventory.length)] || inventory[0];
+      setManualRows((prev) => [
+        ...prev,
+        {
+          rowId: `manual-${Date.now()}-${prev.length}`,
+          inventoryItemId: nextItem?.id || "",
+          materialName: nextItem?.name || "",
+          qty: "5",
+          rejectedQty: "0",
+          unit: nextItem?.unit || "kg",
+          batchNumber: `BCH-MAN-${new Date().toISOString().slice(5, 10).replace("-", "")}-${prev.length + 1}`,
+          unitPricePkr: nextItem?.unitCostEstimatePkr || 400
+        }
+      ]);
+    };
+
+    const handleManualRowChange = (rowId, field, value) => {
+      setManualRows((prev) =>
+        prev.map((row) => {
+          if (row.rowId !== rowId) return row;
+          if (field === "inventoryItemId") {
+            const matched = inventory.find((i) => i.id === value);
+            return {
+              ...row,
+              inventoryItemId: value,
+              materialName: matched?.name || row.materialName,
+              unit: matched?.unit || row.unit,
+              unitPricePkr: erp?.planningMeta?.[value]?.avgUnitCostPkr ?? matched?.unitCostEstimatePkr ?? row.unitPricePkr
+            };
+          }
+          return { ...row, [field]: value };
+        })
+      );
+    };
+
+    const handleSubmitGrn = (e) => {
+      e.preventDefault();
+      if (grnType === "Purchase Order entry") {
+        if (!activePo || poFetchedRows.length === 0) return;
+        const lines = poFetchedRows
+          .map((row) => ({
+            inventoryItemId: row.inventoryItemId,
+            materialName: row.materialName,
+            quantityReceived: Number(poRowQtyOverrides[row.rowId] ?? row.qty) || 0,
+            rejectedQuantity: Number(poRowRejectedOverrides[row.rowId] ?? 0) || 0,
+            unit: row.unit,
+            batchNumber: row.batchNumber,
+            unitPricePkr: row.unitPricePkr
+          }))
+          .filter((l) => l.quantityReceived > 0);
+        if (lines.length === 0) return;
+        if (onSaveGrnDocument) {
+          const doc = onSaveGrnDocument({
+            grnType: "Purchase Order entry",
+            poId: activePo.id,
+            poNumber: activePo.poNumber,
+            supplierName: activePo.supplierName,
+            paymentStatus: "Credit",
+            storageLocation: grnLocation,
+            expiryDate: grnExpiry,
+            lines
+          });
+          if (doc?.grnNumber) {
+            setLastSavedGrn(doc);
+            setPoRowQtyOverrides({});
+            setPoRowRejectedOverrides({});
+          }
+        } else if (onReceivePoGrn) {
+          const first = lines[0];
+          onReceivePoGrn(activePo.id, first.quantityReceived + first.rejectedQuantity, first.quantityReceived, first.unitPricePkr, {
+            storageLocation: grnLocation,
+            expiryDate: grnExpiry
+          });
+        }
+      } else {
+        const sup = supById.get(manualSupplierId) || suppliers[0];
+        const lines = manualRows
+          .map((row) => {
+            const matched = inventory.find((i) => i.id === row.inventoryItemId);
+            return {
+              inventoryItemId: row.inventoryItemId,
+              materialName: matched?.name || row.materialName,
+              quantityReceived: Number(row.qty) || 0,
+              rejectedQuantity: Number(row.rejectedQty) || 0,
+              unit: (row.unit || matched?.unit || "kg").trim(),
+              batchNumber: (row.batchNumber || `BCH-MAN-${Date.now().toString().slice(-4)}`).trim(),
+              unitPricePkr: Number(row.unitPricePkr) || matched?.unitCostEstimatePkr || 400
+            };
+          })
+          .filter((l) => l.inventoryItemId && l.quantityReceived > 0);
+        if (lines.length === 0) return;
+        if (onSaveGrnDocument) {
+          const doc = onSaveGrnDocument({
+            grnType: "Manual GR entry",
+            poId: null,
+            poNumber: "MANUAL",
+            supplierName: sup?.name || "Direct Market Vendor",
+            paymentStatus: manualPaymentStatus,
+            storageLocation: grnLocation,
+            expiryDate: grnExpiry,
+            lines
+          });
+          if (doc?.grnNumber) {
+            setLastSavedGrn(doc);
+          }
+        }
+      }
+    };
+
+    const currentTotalValuePkr =
+      grnType === "Purchase Order entry"
+        ? poFetchedRows.reduce(
+            (sum, row) => sum + Math.round((Number(poRowQtyOverrides[row.rowId] ?? row.qty) || 0) * row.unitPricePkr),
+            0
+          )
+        : manualRows.reduce(
+            (sum, row) => sum + Math.round((Number(row.qty) || 0) * (Number(row.unitPricePkr) || 0)),
+            0
+          );
 
     return (
       <div className="space-y-5 animate-tab-enter">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
-            Goods Receipt Note (GRN) &amp; Partial Receiving
+            Goods Receipt Note (GRN)
           </h1>
           <p className="text-sm text-[#574E42] mt-1">
-            Receive full or partial vendor deliveries against Direct POs. Automatically updates Multi-Location Stock, creates a FEFO Batch, recalculates MWAC, and posts Double-Entry GL.
+            Receive stock via <strong>Purchase Order entry</strong> (auto-fetched items; only Qty editable) or{" "}
+            <strong>Manual GR entry</strong>. Saving generates a unique GRN Document Number and updates Inventory, FEFO Batches &amp; GL.
           </p>
         </div>
 
-        {activePo ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const acc = Number(grnAcceptedQty) || 0;
-              if (acc <= 0) return;
-              onReceivePoGrn(activePo.id, acc + (Number(grnRejectedQty) || 0), acc, activePo.unitPricePkr, {
-                storageLocation: grnLocation,
-                expiryDate: grnExpiry
-              });
-            }}
-            className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-4"
+        {/* Newly Generated GRN Document Number Confirmation Banner */}
+        {lastSavedGrn && (
+          <div
+            data-testid="grn-doc-confirmation"
+            className="rounded-2xl bg-emerald-50 border border-emerald-300 px-5 py-4 flex flex-wrap items-center justify-between gap-3"
           >
-            <h2 className="font-display text-base font-bold text-[#1E1B18] flex items-center gap-2">
-              <PackageCheck className="h-4 w-4 text-[#15803D]" />
-              Post Goods Receipt Against Purchase Order
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end text-xs">
-              <div className="lg:col-span-2">
-                <label className="block font-bold text-[#574E42] mb-1">Open Purchase Order</label>
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0" />
+              <div>
+                <p className="text-sm font-bold text-emerald-950">
+                  GRN Document Created:{" "}
+                  <span className="font-mono bg-emerald-200/80 px-2 py-0.5 rounded-md">
+                    {lastSavedGrn.grnNumber}
+                  </span>
+                </p>
+                <p className="text-xs text-emerald-800 mt-0.5">
+                  {lastSavedGrn.grnType} · {lastSavedGrn.lineCount} item(s) posted to {lastSavedGrn.storageLocation} · Value{" "}
+                  <strong className="font-mono">{formatPKR(lastSavedGrn.totalCostPkr)}</strong>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLastSavedGrn(null)}
+              className="text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmitGrn}
+          className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-5"
+        >
+          {/* Step 1: Good Receipt Type + Header Fields */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end text-xs">
+            <div>
+              <label htmlFor="grn-type-select" className="block font-bold text-[#574E42] mb-1">
+                Good Receipt Type
+              </label>
+              <select
+                id="grn-type-select"
+                data-testid="grn-type-select"
+                value={grnType}
+                onChange={(e) => setGrnType(e.target.value)}
+                className="w-full rounded-xl border border-[#D8CFC2] bg-[#FEF9C3]/60 px-3 py-2.5 font-bold text-[#1E1B18]"
+              >
+                <option value="Purchase Order entry">Purchase Order entry</option>
+                <option value="Manual GR entry">Manual GR entry</option>
+              </select>
+            </div>
+
+            {grnType === "Purchase Order entry" ? (
+              <div>
+                <label htmlFor="grn-po-select" className="block font-bold text-[#574E42] mb-1">
+                  Purchase Order Number
+                </label>
                 <select
-                  value={activePo.id}
+                  id="grn-po-select"
+                  data-testid="grn-po-select"
+                  value={activePo?.id || ""}
                   onChange={(e) => {
                     setGrnPoId(e.target.value);
-                    const next = receivablePos.find((p) => p.id === e.target.value);
-                    if (next) {
-                      setGrnAcceptedQty(String(Math.max(1, next.orderedQuantity - next.receivedQuantity)));
-                    }
+                    setPoRowQtyOverrides({});
+                    setPoRowRejectedOverrides({});
                   }}
-                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-semibold"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2.5 font-mono font-bold text-[#1E1B18]"
                 >
-                  {receivablePos.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.poNumber} · {p.materialName} (Rem: {Math.max(0, p.orderedQuantity - p.receivedQuantity)}{" "}
-                      {p.unit})
+                  {receivablePos.length === 0 ? (
+                    <option value="">No open POs available</option>
+                  ) : (
+                    receivablePos.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.poNumber} · {p.supplierName}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="grn-manual-sup" className="block font-bold text-[#574E42] mb-1">
+                  Supplier
+                </label>
+                <select
+                  id="grn-manual-sup"
+                  value={manualSupplierId}
+                  onChange={(e) => setManualSupplierId(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 font-semibold text-[#1E1B18]"
+                >
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
                     </option>
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block font-bold text-[#574E42] mb-1">QC Accepted ({activePo.unit})</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  value={grnAcceptedQty}
-                  onChange={(e) => setGrnAcceptedQty(e.target.value)}
-                  className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2 font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-[#574E42] mb-1">QC Rejected</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={grnRejectedQty}
-                  onChange={(e) => setGrnRejectedQty(e.target.value)}
-                  className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-[#574E42] mb-1">Putaway Location</label>
-                <select
-                  value={grnLocation}
-                  onChange={(e) => setGrnLocation(e.target.value)}
-                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
-                >
-                  <option value="Cold Storage">Cold Storage</option>
-                  <option value="Dry Store">Dry Store</option>
-                  <option value="Kitchen Line">Kitchen Line</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-[#574E42] mb-1">Batch Expiry</label>
-                <input
-                  type="date"
-                  value={grnExpiry}
-                  onChange={(e) => setGrnExpiry(e.target.value)}
-                  className="w-full rounded-xl border border-[#D8CFC2] px-2.5 py-2 font-mono"
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EFE9DF]">
-              <p className="text-xs text-[#6B6359]">
-                Supplier: <strong className="text-[#1E1B18]">{activePo.supplierName}</strong> · Unit Rate:{" "}
-                <strong className="font-mono">{formatPKR(activePo.unitPricePkr)}</strong> · Receipt Value:{" "}
-                <strong className="font-mono text-[#15803D]">
-                  {formatPKR(Math.round((Number(grnAcceptedQty) || 0) * activePo.unitPricePkr))}
-                </strong>
-              </p>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#1EBE5D] cursor-pointer"
+            )}
+
+            <div>
+              <label htmlFor="grn-loc" className="block font-bold text-[#574E42] mb-1">
+                Warehouse / Putaway Location
+              </label>
+              <select
+                id="grn-loc"
+                value={grnLocation}
+                onChange={(e) => setGrnLocation(e.target.value)}
+                className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5"
               >
-                <CheckCircle2 className="h-4 w-4" />
-                Post GRN &amp; Update Stock
-              </button>
+                <option value="Cold Storage">Cold Storage</option>
+                <option value="Dry Store">Dry Store</option>
+                <option value="Kitchen Line">Kitchen Line</option>
+              </select>
             </div>
-          </form>
-        ) : (
-          <div className="rounded-2xl bg-white border border-[#E7E0D5] p-6 text-center text-sm text-[#6B6359]">
-            All Purchase Orders are fully received! Issue a new Direct PO to log another GRN.
+
+            <div>
+              <label htmlFor="grn-expiry" className="block font-bold text-[#574E42] mb-1">
+                Batch Expiry Date (FEFO)
+              </label>
+              <input
+                id="grn-expiry"
+                type="date"
+                value={grnExpiry}
+                onChange={(e) => setGrnExpiry(e.target.value)}
+                className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2.5 font-mono"
+              />
+            </div>
           </div>
-        )}
+
+          {/* Contextual Editability Notice */}
+          <div className="rounded-xl bg-[#FAF6EC] border border-[#E7E0D5] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#574E42]">
+            {grnType === "Purchase Order entry" ? (
+              <span>
+                <strong>Purchase Order Entry Mode:</strong> Material, Unit, and Batch are auto-fetched from{" "}
+                <strong className="font-mono text-[#1E1B18]">{activePo?.poNumber || "selected PO"}</strong> (read-only).{" "}
+                <strong className="text-[#B45309]">Only Qty is editable</strong> to support partial deliveries.
+              </span>
+            ) : (
+              <span>
+                <strong>Manual GR Entry Mode:</strong> Add rows and enter <strong>Material, Qty, Unit, and Batch</strong>{" "}
+                directly for walk-in or direct supplier receipts.
+              </span>
+            )}
+            {grnType === "Manual GR entry" && (
+              <div className="flex items-center gap-2">
+                <select
+                  value={manualPaymentStatus}
+                  onChange={(e) => setManualPaymentStatus(e.target.value)}
+                  className="rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1 text-xs font-semibold"
+                >
+                  <option value="Credit">Payment: Credit (AP)</option>
+                  <option value="Paid">Payment: Cash Paid</option>
+                </select>
+                <button
+                  type="button"
+                  data-testid="add-manual-grn-row"
+                  onClick={handleAddManualRow}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#1E1B18] px-3 py-1.5 text-xs font-bold text-[#FDE047] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Row
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Line-Item Receipt Table: Material | Qty | Unit | Batch */}
+          {grnType === "Purchase Order entry" && !activePo ? (
+            <div className="rounded-xl border border-dashed border-[#D8CFC2] p-6 text-center text-xs text-[#6B6359]">
+              All Purchase Orders are fully received. Switch to <strong>Manual GR entry</strong> or create a new Direct PO.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-[#E7E0D5]">
+              <table className="w-full text-left text-xs" data-testid="grn-items-table">
+                <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
+                  <tr>
+                    <th className="px-4 py-3">Material</th>
+                    <th className="px-4 py-3 w-36">Qty (Received)</th>
+                    <th className="px-4 py-3 w-28">Unit</th>
+                    <th className="px-4 py-3 w-44">Batch</th>
+                    <th className="px-4 py-3 w-28">Damaged/Rej.</th>
+                    <th className="px-4 py-3 text-right">Line Value</th>
+                    {grnType === "Manual GR entry" && <th className="px-3 py-3 w-12" />}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3EEE6]">
+                  {grnType === "Purchase Order entry"
+                    ? poFetchedRows.map((row) => {
+                        const qtyVal = poRowQtyOverrides[row.rowId] ?? String(row.qty);
+                        const rejVal = poRowRejectedOverrides[row.rowId] ?? "0";
+                        return (
+                          <tr key={row.rowId} className="bg-white">
+                            <td className="px-4 py-3">
+                              <input
+                                type="text"
+                                readOnly
+                                value={row.materialName}
+                                className="w-full rounded-lg border border-[#EFE9DF] bg-[#FAF8F4] px-2.5 py-1.5 font-semibold text-[#1E1B18] cursor-not-allowed"
+                              />
+                              <span className="block text-[10px] text-[#786F63] mt-0.5">
+                                Ordered: {row.orderedQuantity} {row.unit} · Previously Rec: {row.receivedQuantity} {row.unit}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                data-testid={`po-grn-qty-${row.inventoryItemId}`}
+                                value={qtyVal}
+                                onChange={(e) =>
+                                  setPoRowQtyOverrides((prev) => ({ ...prev, [row.rowId]: e.target.value }))
+                                }
+                                className="w-full rounded-lg border-2 border-[#F59E0B] bg-white px-2.5 py-1.5 font-mono font-bold text-[#1E1B18]"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="text"
+                                readOnly
+                                value={row.unit}
+                                className="w-full rounded-lg border border-[#EFE9DF] bg-[#FAF8F4] px-2.5 py-1.5 font-mono text-[#574E42] cursor-not-allowed"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="text"
+                                readOnly
+                                value={row.batchNumber}
+                                className="w-full rounded-lg border border-[#EFE9DF] bg-[#FAF8F4] px-2.5 py-1.5 font-mono text-[#574E42] cursor-not-allowed"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                value={rejVal}
+                                onChange={(e) =>
+                                  setPoRowRejectedOverrides((prev) => ({ ...prev, [row.rowId]: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 font-mono"
+                              />
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono font-bold text-[#1E1B18]">
+                              {formatPKR(Math.round((Number(qtyVal) || 0) * row.unitPricePkr))}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    : manualRows.map((row) => (
+                        <tr key={row.rowId} className="bg-white">
+                          <td className="px-4 py-3">
+                            <select
+                              value={row.inventoryItemId}
+                              onChange={(e) => handleManualRowChange(row.rowId, "inventoryItemId", e.target.value)}
+                              className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 font-semibold text-[#1E1B18]"
+                            >
+                              {inventory.map((i) => (
+                                <option key={i.id} value={i.id}>
+                                  {i.sku} · {i.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0.5"
+                              value={row.qty}
+                              onChange={(e) => handleManualRowChange(row.rowId, "qty", e.target.value)}
+                              className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 font-mono font-bold"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="text"
+                              value={row.unit}
+                              onChange={(e) => handleManualRowChange(row.rowId, "unit", e.target.value)}
+                              className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 font-mono"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="text"
+                              value={row.batchNumber}
+                              onChange={(e) => handleManualRowChange(row.rowId, "batchNumber", e.target.value)}
+                              className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 font-mono"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              value={row.rejectedQty}
+                              onChange={(e) => handleManualRowChange(row.rowId, "rejectedQty", e.target.value)}
+                              className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 font-mono"
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-[#1E1B18]">
+                            {formatPKR(Math.round((Number(row.qty) || 0) * (Number(row.unitPricePkr) || 0)))}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            {manualRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setManualRows((prev) => prev.filter((r) => r.rowId !== row.rowId))}
+                                className="rounded-lg p-1 text-red-600 hover:bg-red-50 cursor-pointer"
+                                title="Remove row"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EFE9DF]">
+            <p className="text-xs text-[#6B6359]">
+              Receipt Total Value:{" "}
+              <strong className="font-mono text-sm text-[#15803D]">{formatPKR(currentTotalValuePkr)}</strong> · Auto-generates unique{" "}
+              <strong className="font-mono text-[#1E1B18]">GRN-XXXXXX</strong> Document Number on Save
+            </p>
+            <button
+              type="submit"
+              data-testid="save-grn-btn"
+              disabled={grnType === "Purchase Order entry" && !activePo}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#1EBE5D] disabled:opacity-50 cursor-pointer"
+            >
+              <PackageCheck className="h-4 w-4" />
+              Save GRN &amp; Generate Document #
+            </button>
+          </div>
+        </form>
 
         {/* GRN History Ledger */}
         <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
@@ -589,8 +1171,10 @@ function PurchasingModule({
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
                 <tr>
-                  <th className="px-4 py-3">GRN #</th>
+                  <th className="px-4 py-3">GRN Doc #</th>
+                  <th className="px-4 py-3">Entry Type / Ref</th>
                   <th className="px-4 py-3">Material</th>
+                  <th className="px-4 py-3">Batch</th>
                   <th className="px-4 py-3">Supplier</th>
                   <th className="px-4 py-3 text-right">Qty Received</th>
                   <th className="px-4 py-3 text-right">Total Cost</th>
@@ -600,13 +1184,22 @@ function PurchasingModule({
               <tbody className="divide-y divide-[#F3EEE6]">
                 {purchases.map((p) => (
                   <tr key={p.id}>
-                    <td className="px-4 py-3 font-mono font-bold text-[#1E1B18]">{p.grnNumber}</td>
+                    <td className="px-4 py-3 font-mono font-bold text-[#1E1B18] whitespace-nowrap">{p.grnNumber}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="inline-block whitespace-nowrap rounded-md bg-[#FAF6EC] border border-[#E7E0D5] px-2 py-0.5 text-[10px] font-bold text-[#574E42]">
+                        {p.grnType || "Purchase Order entry"}
+                      </span>
+                      {p.poNumber && p.poNumber !== "MANUAL" && (
+                        <span className="block text-[10px] font-mono text-[#786F63] mt-0.5">{p.poNumber}</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-semibold">{p.inventoryItemName}</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-[#574E42] whitespace-nowrap">{p.batchNumber || "—"}</td>
                     <td className="px-4 py-3">{p.supplierName}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-[#15803D]">
+                    <td className="px-4 py-3 text-right font-mono font-bold text-[#15803D] whitespace-nowrap">
                       +{formatStockQuantity(p.quantityReceived, p.unit)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-bold">{formatPKR(p.totalCostPkr)}</td>
+                    <td className="px-4 py-3 text-right font-mono font-bold whitespace-nowrap">{formatPKR(p.totalCostPkr)}</td>
                     <td className="px-4 py-3">
                       <span
                         className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
@@ -631,9 +1224,12 @@ function PurchasingModule({
   // ==================== SCREEN 24: AUTO-PO ADMIN AUTOMATION RULES ====================
   const config = erp?.autoPoConfig || {
     enabled: true,
-    mode: "draft-approval",
-    notifyWhatsapp: true,
-    notifyEmail: false,
+    mode: "draft_approval",
+    applyMode: "global",
+    perMaterialModes: {},
+    notifyDashboard: true,
+    dispatchWhatsApp: true,
+    dispatchEmail: false,
     lastRunAt: null,
     executionLog: []
   };
@@ -650,7 +1246,11 @@ function PurchasingModule({
     const inv = inventory.find((i) => i.id === po.inventoryItemId);
     const meta = erp?.planningMeta?.[po.inventoryItemId];
     const rop = meta
-      ? Math.round((meta.avgDailyConsumption ?? 5) * (meta.planningLeadTimeDays ?? 2) + (meta.safetyStock ?? 0))
+      ? calculateReorderPoint(
+          meta.avgDailyConsumption ?? 5,
+          meta.planningLeadTimeDays ?? inv?.leadDays ?? 2,
+          meta.safetyBufferValue ?? 1.25
+        )
       : inv?.reorderLevel ?? 0;
     return {
       inventoryItemId: po.inventoryItemId,
@@ -660,14 +1260,17 @@ function PurchasingModule({
       rop,
       unit: po.unit,
       suggestedQty: po.orderedQuantity,
-      estimatedTotalPkr: po.totalPkr
+      estimatedTotalPkr: po.totalPkr,
+      status: po.status
     };
   });
 
   const normalizedMode =
     config.mode === "full-auto" || config.mode === "full_auto_dispatch"
-      ? "full-auto"
-      : "draft-approval";
+      ? "full_auto_dispatch"
+      : "draft_approval";
+  const applyMode = config.applyMode === "per-material" ? "per-material" : "global";
+  const perMaterialModes = config.perMaterialModes || {};
 
   return (
     <div className="space-y-5 animate-tab-enter">
@@ -677,7 +1280,8 @@ function PurchasingModule({
             Auto-PO Admin Automation Rules
           </h1>
           <p className="text-sm text-[#574E42] mt-1">
-            Automatically generate Direct Purchase Orders whenever live stock drops to or below exact ROP.
+            Automatically generate Direct Purchase Orders whenever stock drops to or below exact ROP{" "}
+            (<span className="font-mono text-xs">Safety Buffer × Lead Time × Avg Daily Usage</span>).
           </p>
         </div>
         <button
@@ -691,18 +1295,52 @@ function PurchasingModule({
         </button>
       </div>
 
+      {/* Global vs Per-Material Scope Selector (SRS Page 10) */}
+      <div
+        data-testid="autopo-scope-toggle"
+        className="rounded-2xl bg-white border border-[#E7E0D5] p-4 flex flex-wrap items-center justify-between gap-3"
+      >
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-[#786F63]">Granularity Mode</p>
+          <p className="text-xs text-[#574E42] mt-0.5">
+            Apply one global rule across all materials or configure Mode A / Mode B individually per SKU.
+          </p>
+        </div>
+        <div className="inline-flex rounded-xl bg-[#EFE9DF] p-1 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => onUpdateAutoPoConfig({ ...config, applyMode: "global" })}
+            className={`rounded-lg px-3.5 py-2 cursor-pointer transition-colors ${
+              applyMode === "global" ? "bg-[#1E1B18] text-[#FDE047]" : "text-[#574E42]"
+            }`}
+          >
+            Global (All Materials)
+          </button>
+          <button
+            type="button"
+            data-testid="autopo-per-material-btn"
+            onClick={() => onUpdateAutoPoConfig({ ...config, applyMode: "per-material" })}
+            className={`rounded-lg px-3.5 py-2 cursor-pointer transition-colors ${
+              applyMode === "per-material" ? "bg-[#1E1B18] text-[#FDE047]" : "text-[#574E42]"
+            }`}
+          >
+            Per-Material Override Table
+          </button>
+        </div>
+      </div>
+
       {/* Mode A vs Mode B Selector */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {[
           {
-            id: "full-auto",
+            id: "full_auto_dispatch",
             title: "Mode A: Full Auto-Dispatch",
-            desc: "Immediately issues Direct POs in 'Sent' status as soon as any raw material crosses its exact Reorder Point (ROP) during POS/KDS deductions."
+            desc: "Immediately issues Direct POs in 'Dispatched' status as soon as raw material crosses its exact Reorder Point (ROP) during POS/KDS deductions."
           },
           {
-            id: "draft-approval",
+            id: "draft_approval",
             title: "Mode B: Draft PO with Admin Approval",
-            desc: "Automatically creates 'Draft' Purchase Orders and pushes an approval alert to the Notification Center so the Owner/Admin can review before dispatch."
+            desc: "Automatically creates 'Draft (Pending Approval)' Purchase Orders and pushes an approval alert to the Notification Center before dispatch."
           }
         ].map((opt) => {
           const active = normalizedMode === opt.id;
@@ -724,7 +1362,7 @@ function PurchasingModule({
                     active ? "bg-[#1E1B18] text-[#FDE047]" : "bg-[#EFE9DF] text-[#6B6359]"
                   }`}
                 >
-                  {active ? "Active Mode" : "Select"}
+                  {active ? (applyMode === "global" ? "Active Global Mode" : "Default Fallback") : "Select"}
                 </span>
               </div>
               <p className="text-xs text-[#574E42] mt-2 leading-relaxed">{opt.desc}</p>
@@ -733,7 +1371,111 @@ function PurchasingModule({
         })}
       </div>
 
-      {/* Automation Settings & Dispatch Status */}
+      {/* Per-Material Override Table (SRS Page 10) */}
+      <div
+        data-testid="per-material-override-table"
+        className={`rounded-2xl bg-white border overflow-hidden transition-opacity ${
+          applyMode === "per-material" ? "border-[#F59E0B] shadow-sm" : "border-[#E7E0D5] opacity-85"
+        }`}
+      >
+        <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-[#FAF6EC] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-sm font-bold text-[#1E1B18]">
+              Per-Material Auto-PO Override Matrix ({inventory.length} SKUs)
+            </h3>
+            <p className="text-[11px] text-[#6B6359]">
+              {applyMode === "per-material"
+                ? "Active: Each material follows its individual Mode A or Mode B rule below."
+                : "Switch Granularity Mode to 'Per-Material Override Table' above to enforce individual SKU overrides."}
+            </p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
+              <tr>
+                <th className="px-4 py-2.5">Material</th>
+                <th className="px-4 py-2.5">Stock / Exact ROP</th>
+                <th className="px-4 py-2.5">Preferred Supplier</th>
+                <th className="px-4 py-2.5 text-right">Material Automation Mode</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F3EEE6]">
+              {inventory.map((item) => {
+                const meta = erp?.planningMeta?.[item.id];
+                const exactRop = meta
+                  ? calculateReorderPoint(
+                      meta.avgDailyConsumption ?? 5,
+                      meta.planningLeadTimeDays ?? item.leadDays ?? 2,
+                      meta.safetyBufferValue ?? 1.25
+                    )
+                  : item.reorderLevel;
+                const currentItemMode =
+                  perMaterialModes[item.id] === "full_auto_dispatch" ||
+                  perMaterialModes[item.id] === "full-auto" ||
+                  (!perMaterialModes[item.id] && item.procurementType === "Automatic Purchase order to Supplier")
+                    ? "full_auto_dispatch"
+                    : "draft_approval";
+                return (
+                  <tr key={item.id}>
+                    <td className="px-4 py-2.5">
+                      <span className="font-bold text-[#1E1B18]">{item.name}</span>
+                      <span className="block font-mono text-[10px] text-[#786F63]">{item.sku}</span>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono">
+                      <span className={item.currentStock <= exactRop ? "font-bold text-red-700" : "text-[#1E1B18]"}>
+                        {item.currentStock} {item.unit}
+                      </span>{" "}
+                      / <span className="text-[#574E42]">ROP {exactRop}</span>
+                    </td>
+                    <td className="px-4 py-2.5 text-[#574E42]">{item.supplierName}</td>
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex rounded-lg border border-[#E7E0D5] bg-[#FAF6EC] p-0.5 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateAutoPoConfig({
+                              ...config,
+                              applyMode: "per-material",
+                              perMaterialModes: { ...perMaterialModes, [item.id]: "full_auto_dispatch" }
+                            })
+                          }
+                          className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                            currentItemMode === "full_auto_dispatch"
+                              ? "bg-[#25D366] text-white"
+                              : "text-[#574E42]"
+                          }`}
+                        >
+                          Mode A: Auto-Dispatch
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateAutoPoConfig({
+                              ...config,
+                              applyMode: "per-material",
+                              perMaterialModes: { ...perMaterialModes, [item.id]: "draft_approval" }
+                            })
+                          }
+                          className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                            currentItemMode === "draft_approval"
+                              ? "bg-[#1E1B18] text-[#FDE047]"
+                              : "text-[#574E42]"
+                          }`}
+                        >
+                          Mode B: Draft Approval
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Automation Settings & Notification Channels */}
       <div className="rounded-2xl bg-white border border-[#E7E0D5] p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-5 text-xs">
           <label className="inline-flex items-center gap-2 font-bold text-[#1E1B18] cursor-pointer">
@@ -748,8 +1490,19 @@ function PurchasingModule({
           <label className="inline-flex items-center gap-2 font-semibold text-[#574E42] cursor-pointer">
             <input
               type="checkbox"
-              checked={config.notifyWhatsapp !== false}
-              onChange={(e) => onUpdateAutoPoConfig({ ...config, notifyWhatsapp: e.target.checked })}
+              checked={config.notifyDashboard !== false}
+              onChange={(e) => onUpdateAutoPoConfig({ ...config, notifyDashboard: e.target.checked })}
+              className="h-4 w-4 accent-[#1E1B18]"
+            />
+            Dashboard Alert Center
+          </label>
+          <label className="inline-flex items-center gap-2 font-semibold text-[#574E42] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={config.dispatchWhatsApp !== false && config.notifyWhatsapp !== false}
+              onChange={(e) =>
+                onUpdateAutoPoConfig({ ...config, dispatchWhatsApp: e.target.checked, notifyWhatsapp: e.target.checked })
+              }
               className="h-4 w-4 accent-[#25D366]"
             />
             WhatsApp PDF Dispatch ({integrationStatus?.whatsappCloud?.connected ? "API Connected" : "Click-to-Chat Mode"})
@@ -757,8 +1510,10 @@ function PurchasingModule({
           <label className="inline-flex items-center gap-2 font-semibold text-[#574E42] cursor-pointer">
             <input
               type="checkbox"
-              checked={Boolean(config.notifyEmail)}
-              onChange={(e) => onUpdateAutoPoConfig({ ...config, notifyEmail: e.target.checked })}
+              checked={Boolean(config.dispatchEmail || config.notifyEmail)}
+              onChange={(e) =>
+                onUpdateAutoPoConfig({ ...config, dispatchEmail: e.target.checked, notifyEmail: e.target.checked })
+              }
               className="h-4 w-4 accent-[#2563EB]"
             />
             Email Dispatch ({integrationStatus?.smtpEmail?.connected ? "SMTP Connected" : "Mailto Draft Mode"})
@@ -786,7 +1541,12 @@ function PurchasingModule({
             {pendingTriggers.map((t) => (
               <div key={t.inventoryItemId} className="px-5 py-3 flex items-center justify-between gap-3">
                 <div>
-                  <p className="font-bold text-[#1E1B18]">{t.materialName}</p>
+                  <p className="font-bold text-[#1E1B18]">
+                    {t.materialName}{" "}
+                    <span className="ml-1.5 rounded bg-[#FAF6EC] border border-[#E7E0D5] px-1.5 py-0.5 text-[10px] font-semibold text-[#574E42]">
+                      Will create: {t.status}
+                    </span>
+                  </p>
                   <p className="text-[11px] text-[#6B6359]">
                     Stock {t.currentStock} {t.unit} ≤ ROP {t.rop} {t.unit} · Preferred Supplier: {t.supplierName}
                   </p>
@@ -814,7 +1574,7 @@ function PurchasingModule({
               <div key={entry.id} className="px-5 py-2.5 flex items-center justify-between">
                 <span>
                   <strong className="font-mono text-[#1E1B18] mr-2">{entry.poNumber}</strong>
-                  {entry.summary}
+                  {entry.summary || `${entry.materialName} (${entry.quantity}) — ${entry.trigger || entry.status}`}
                 </span>
                 <span className="font-mono text-[11px] text-[#786F63]">
                   {new Date(entry.timestamp).toLocaleString()}

@@ -23,6 +23,18 @@ const ROLE_ACCESS_LABELS = {
   Storekeeper: "Dashboard, Inventory & Wastage, Purchasing, GRN, Suppliers, Alerts"
 };
 
+const MODULE_PERMISSION_OPTIONS = [
+  { key: "dashboard", label: "Dashboard" },
+  { key: "pos", label: "POS & Sales" },
+  { key: "ecommerce", label: "eCommerce" },
+  { key: "kitchen", label: "KDS & MRP" },
+  { key: "inventory", label: "Inventory" },
+  { key: "purchasing", label: "Purchasing" },
+  { key: "finance", label: "Finance" },
+  { key: "ai", label: "AI Growth" },
+  { key: "system", label: "System Admin" }
+];
+
 function SystemAdminModule({
   screen, // 'staff-roles' | 'hardware-tax' | 'alert-center'
   inventory,
@@ -33,6 +45,7 @@ function SystemAdminModule({
   onUpdateEmployeePin,
   onDeleteEmployee,
   onUpdateSystemSettings,
+  onUpdateRolePermissions,
   onDismissAlert,
   onApproveDraftPo,
   onNavigateScreen,
@@ -54,6 +67,24 @@ function SystemAdminModule({
   // ==================== SCREEN 31: STAFF ROLES & PERMISSIONS ====================
   if (screen === "staff-roles") {
     const employees = erp?.employees || [];
+    const rolePermissions = erp?.rolePermissions || {
+      "Owner/Admin": MODULE_PERMISSION_OPTIONS.map((m) => m.key),
+      Cashier: ["dashboard", "pos", "ecommerce", "kitchen"],
+      Chef: ["dashboard", "kitchen", "inventory", "ai"],
+      Storekeeper: ["dashboard", "inventory", "purchasing"]
+    };
+
+    const handleToggleRoleModule = (roleName, moduleKey) => {
+      if (roleName === "Owner/Admin" || !onUpdateRolePermissions) return;
+      const current = rolePermissions[roleName] || [];
+      const nextList = current.includes(moduleKey)
+        ? current.filter((k) => k !== moduleKey)
+        : [...current, moduleKey];
+      onUpdateRolePermissions({
+        ...rolePermissions,
+        [roleName]: nextList
+      });
+    };
 
     return (
       <div className="space-y-5 animate-tab-enter">
@@ -62,21 +93,47 @@ function SystemAdminModule({
             Staff Roles, PINs &amp; Permissions (RBAC)
           </h1>
           <p className="text-sm text-[#574E42] mt-1">
-            Manage 2–5 restaurant team members across Owner/Admin, Cashier, Chef, and Storekeeper roles with 4-digit Staff Switcher PINs.
+            Manage 2–5 restaurant team members across Owner/Admin, Cashier, Chef, and Storekeeper roles with 4-digit PINs and interactive screen-access checkboxes.
           </p>
         </div>
 
-        {/* Role Permission Matrix */}
+        {/* Interactive Role Permission Matrix with Screen Access Checkboxes (SRS Page 12) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          {ROLES.map((r) => (
-            <div key={r} className="rounded-2xl bg-white border border-[#E7E0D5] p-4 space-y-1.5">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#B45309]" />
-                <h2 className="font-display text-sm font-bold text-[#1E1B18]">{r}</h2>
+          {ROLES.map((r) => {
+            const perms = rolePermissions[r] || [];
+            const isOwner = r === "Owner/Admin";
+            return (
+              <div key={r} className="rounded-2xl bg-white border border-[#E7E0D5] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#B45309]" />
+                    <h2 className="font-display text-sm font-bold text-[#1E1B18]">{r}</h2>
+                  </div>
+                  <span className="font-mono text-[10px] font-bold text-[#786F63]">
+                    {perms.length}/9
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#6B6359] leading-snug">{ROLE_ACCESS_LABELS[r]}</p>
+                <div className="pt-2 border-t border-[#F3EEE6] grid grid-cols-2 gap-1.5 text-[11px]">
+                  {MODULE_PERMISSION_OPTIONS.map((mod) => (
+                    <label
+                      key={mod.key}
+                      className={`inline-flex items-center gap-1.5 ${isOwner ? "opacity-70" : "cursor-pointer"}`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={isOwner}
+                        checked={perms.includes(mod.key)}
+                        onChange={() => handleToggleRoleModule(r, mod.key)}
+                        className="h-3.5 w-3.5 accent-[#D99116]"
+                      />
+                      <span className="text-[#3B3630] truncate">{mod.label}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
-              <p className="text-xs text-[#6B6359] leading-relaxed">{ROLE_ACCESS_LABELS[r]}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Add Staff Member Form */}
@@ -304,9 +361,24 @@ function SystemAdminModule({
               <Sliders className="h-4 w-4 text-[#B45309]" />
               Tax &amp; Billing Rules (Synced Live to POS &amp; Web Checkout)
             </h2>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block font-bold text-[#574E42] mb-1">GST / Sales Tax Rate (%)</label>
+                <label className="block font-bold text-[#574E42] mb-1">Currency</label>
+                <select
+                  value={settings.currency || "PKR"}
+                  onChange={(e) =>
+                    onUpdateSystemSettings({ ...settings, currency: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-mono font-bold text-sm"
+                >
+                  <option value="PKR">PKR (Rs.)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="AED">AED</option>
+                  <option value="SAR">SAR</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-[#574E42] mb-1">GST / Sales Tax (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -322,7 +394,7 @@ function SystemAdminModule({
                 />
               </div>
               <div>
-                <label className="block font-bold text-[#574E42] mb-1">Dine-In Service Charge (%)</label>
+                <label className="block font-bold text-[#574E42] mb-1">Service Charge (%)</label>
                 <input
                   type="number"
                   min={0}
@@ -353,47 +425,100 @@ function SystemAdminModule({
               <label className="block font-bold text-[#574E42] mb-1">Thermal Receipt Footer Message</label>
               <input
                 type="text"
-                value={settings.receiptFooterNote || ""}
+                value={settings.receiptFooter || settings.receiptFooterNote || ""}
                 onChange={(e) =>
-                  onUpdateSystemSettings({ ...settings, receiptFooterNote: e.target.value })
+                  onUpdateSystemSettings({
+                    ...settings,
+                    receiptFooter: e.target.value,
+                    receiptFooterNote: e.target.value
+                  })
                 }
                 className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2"
               />
             </div>
           </section>
 
-          {/* Hardware & Printers */}
+          {/* Hardware, Thermal Printer IP & Kitchen KDS Routing */}
           <section className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-4 text-xs">
             <h2 className="font-display text-base font-bold text-[#1E1B18] flex items-center gap-2">
               <Printer className="h-4 w-4 text-[#B45309]" />
-              POS Receipt &amp; Kitchen KOT Printers
+              Thermal Receipt Printer IP &amp; Kitchen KDS Routing
             </h2>
-            <div>
-              <label className="block font-bold text-[#574E42] mb-1">Counter Receipt Printer (80mm)</label>
-              <input
-                type="text"
-                value={settings.receiptPrinterName || ""}
-                onChange={(e) =>
-                  onUpdateSystemSettings({ ...settings, receiptPrinterName: e.target.value })
-                }
-                className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-mono"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-[#574E42] mb-1">Thermal Receipt Printer (80mm)</label>
+                <input
+                  type="text"
+                  value={settings.receiptPrinter?.name || settings.receiptPrinterName || "Epson TM-T88VI Thermal"}
+                  onChange={(e) =>
+                    onUpdateSystemSettings({
+                      ...settings,
+                      receiptPrinterName: e.target.value,
+                      receiptPrinter: { ...(settings.receiptPrinter || {}), name: e.target.value }
+                    })
+                  }
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#574E42] mb-1">Thermal Receipt Printer IP</label>
+                <input
+                  type="text"
+                  value={settings.receiptPrinter?.ipAddress || "192.168.1.50"}
+                  onChange={(e) =>
+                    onUpdateSystemSettings({
+                      ...settings,
+                      receiptPrinter: { ...(settings.receiptPrinter || {}), ipAddress: e.target.value }
+                    })
+                  }
+                  placeholder="192.168.1.50"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-mono"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block font-bold text-[#574E42] mb-1">Kitchen Order Ticket (KOT) Printer</label>
-              <input
-                type="text"
-                value={settings.kitchenPrinterName || ""}
-                onChange={(e) =>
-                  onUpdateSystemSettings({ ...settings, kitchenPrinterName: e.target.value })
-                }
-                className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-mono"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-[#574E42] mb-1">Kitchen KOT Printer IP</label>
+                <input
+                  type="text"
+                  value={settings.kitchenPrinter?.ipAddress || "192.168.1.51"}
+                  onChange={(e) =>
+                    onUpdateSystemSettings({
+                      ...settings,
+                      kitchenPrinter: { ...(settings.kitchenPrinter || {}), ipAddress: e.target.value }
+                    })
+                  }
+                  placeholder="192.168.1.51"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#574E42] mb-1">Kitchen KDS Screen Routing</label>
+                <select
+                  value={settings.kitchenPrinter?.kdsScreenRouting || "Fryer & Grill + Burger Assembly"}
+                  onChange={(e) =>
+                    onUpdateSystemSettings({
+                      ...settings,
+                      kitchenPrinter: { ...(settings.kitchenPrinter || {}), kdsScreenRouting: e.target.value }
+                    })
+                  }
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 font-semibold"
+                >
+                  <option value="Fryer & Grill + Burger Assembly">All Stations (Unified KDS)</option>
+                  <option value="Fryer & Grill">Fryer &amp; Grill Station Only</option>
+                  <option value="Burger Assembly">Burger Assembly Station Only</option>
+                  <option value="Cold & Drinks">Cold &amp; Drinks Bar Only</option>
+                </select>
+              </div>
             </div>
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setTestPrintMsg(`Test slip queued to ${settings.receiptPrinterName} & browser print preview.`)}
+                onClick={() =>
+                  setTestPrintMsg(
+                    `Test slip queued to ${settings.receiptPrinter?.name || settings.receiptPrinterName || "Thermal Printer"} (${settings.receiptPrinter?.ipAddress || "192.168.1.50"}).`
+                  )
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-4 py-2 font-bold text-[#FDE047] cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5" />

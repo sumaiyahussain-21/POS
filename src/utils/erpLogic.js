@@ -1,5 +1,8 @@
-function calculateReorderPoint(avgDailyConsumption, planningLeadTimeDays, safetyStock) {
-  const value = avgDailyConsumption * planningLeadTimeDays + safetyStock;
+function calculateReorderPoint(avgDailyUsage, planningLeadTimeDays, safetyBufferValue = 1.25) {
+  const safeUsage = Math.max(0, Number(avgDailyUsage) || 0);
+  const safeLead = Math.max(0, Number(planningLeadTimeDays) || 0);
+  const safeBuffer = Math.max(0, Number(safetyBufferValue) || 0);
+  const value = safeBuffer * safeLead * safeUsage;
   return Number(Math.max(0, value).toFixed(2));
 }
 function calculateStockPosition(params) {
@@ -262,21 +265,63 @@ function updatePurchaseOrderRecord(po, updates) {
   const minQty = Math.max(1, po.receivedQuantity);
   const nextQty = updates.orderedQuantity !== void 0 ? Math.max(minQty, Number(updates.orderedQuantity)) : po.orderedQuantity;
   const nextUnitPrice = updates.unitPricePkr !== void 0 ? Math.max(1, Math.round(updates.unitPricePkr)) : po.unitPricePkr;
+  const nextTotal = updates.netPricePkr !== void 0 ? Math.max(0, Math.round(Number(updates.netPricePkr))) : Math.round(nextQty * nextUnitPrice);
+  const nextDeliveryDate = updates.expectedDeliveryDate !== void 0 ? updates.expectedDeliveryDate : po.expectedDeliveryDate;
+  const nextUnit = updates.unit !== void 0 ? updates.unit : po.unit;
   return {
     ...po,
     orderedQuantity: nextQty,
-    unitPricePkr: nextUnitPrice,
-    totalPkr: Math.round(nextQty * nextUnitPrice),
+    unit: nextUnit,
+    unitPricePkr: nextQty > 0 ? Math.round(nextTotal / nextQty) : nextUnitPrice,
+    totalPkr: nextTotal,
+    expectedDeliveryDate: nextDeliveryDate,
     status: po.receivedQuantity >= nextQty ? "Fully Received" : po.receivedQuantity > 0 ? "Partially Received" : po.status
+  };
+}
+function calculatePoTotalAmount(rows) {
+  return Math.round(
+    (rows || []).reduce((sum, row) => {
+      const val = Number(row?.netPricePkr ?? row?.totalPkr ?? 0);
+      return sum + (Number.isFinite(val) ? Math.max(0, val) : 0);
+    }, 0)
+  );
+}
+function calculateSupplierInvoiceTotals({
+  subtotalPkr = 0,
+  discountType = "flat",
+  discountValue = 0,
+  taxType = "percent",
+  taxValue = 0
+}) {
+  const safeSubtotal = Math.max(0, Math.round(Number(subtotalPkr) || 0));
+  const rawDiscVal = Math.max(0, Number(discountValue) || 0);
+  const discountPkr = Math.min(
+    safeSubtotal,
+    Math.round(discountType === "percent" ? (safeSubtotal * Math.min(100, rawDiscVal)) / 100 : rawDiscVal)
+  );
+  const taxableAmountPkr = Math.max(0, safeSubtotal - discountPkr);
+  const rawTaxVal = Math.max(0, Number(taxValue) || 0);
+  const taxPkr = Math.round(
+    taxType === "percent" ? (taxableAmountPkr * Math.min(100, rawTaxVal)) / 100 : rawTaxVal
+  );
+  const finalBillPkr = Math.max(0, taxableAmountPkr + taxPkr);
+  return {
+    subtotalPkr: safeSubtotal,
+    discountPkr,
+    taxableAmountPkr,
+    taxPkr,
+    finalBillPkr
   };
 }
 export {
   adjustNumericValue,
   calculateMovingWeightedAverageCost,
+  calculatePoTotalAmount,
   calculateProductCosting,
   calculateProductionYieldAndVariance,
   calculateReorderPoint,
   calculateStockPosition,
+  calculateSupplierInvoiceTotals,
   computeApAgingBuckets,
   computeFinancialPnl,
   evaluateThreeWayMatch,

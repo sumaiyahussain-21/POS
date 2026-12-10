@@ -1,5 +1,17 @@
-import { useState } from "react";
-import { Link2, MessageCircle, Phone, Plus, Star, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Link2,
+  MessageCircle,
+  Phone,
+  Plus,
+  Star,
+  Trash2,
+  Upload,
+  X
+} from "lucide-react";
 import {
   buildSupplierBundleWhatsAppUrl,
   buildTelHref,
@@ -8,10 +20,14 @@ import {
 } from "../../utils/storeLogic";
 
 const CATEGORY_ORDER = [
+  "Poultry & Meats",
   "Meat & Poultry",
+  "Bakery & Buns",
   "Bakery",
+  "Dry Goods / Maida & Oil",
   "Dry Goods / Maida",
   "Dairy & Sauces",
+  "Frozen Fries & Produce",
   "Beverages"
 ];
 
@@ -20,25 +36,97 @@ function SuppliersHubTab({
   inventory,
   erp,
   onOpenAddSupplier,
+  onImportSuppliersCsv,
   onDeleteSupplier,
   onAddSupplierMapping,
   onDeleteSupplierMapping,
   onTogglePreferredMapping
 }) {
+  const fileInputRef = useRef(null);
   const [mapSupplierId, setMapSupplierId] = useState(suppliers[0]?.id || "");
   const [mapInvId, setMapInvId] = useState(inventory[0]?.id || "");
   const [mapPrice, setMapPrice] = useState("620");
   const [mapLeadDays, setMapLeadDays] = useState("2");
   const [mapMoq, setMapMoq] = useState("15");
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvFeedback, setCsvFeedback] = useState(null);
 
   const mappings = erp?.supplierMappings || [];
   const supById = new Map(suppliers.map((s) => [s.id, s]));
   const invById = new Map(inventory.map((i) => [i.id, i]));
 
-  const grouped = CATEGORY_ORDER.map((category) => ({
-    category,
-    items: suppliers.filter((s) => s.category === category)
-  })).filter((g) => g.items.length > 0);
+  // Include both known categories and any newly imported/custom categories
+  const allCategories = Array.from(
+    new Set([...CATEGORY_ORDER, ...suppliers.map((s) => s.category || "General Supplies")])
+  );
+  const grouped = allCategories
+    .map((category) => ({
+      category,
+      items: suppliers.filter((s) => (s.category || "General Supplies") === category)
+    }))
+    .filter((g) => g.items.length > 0);
+
+  const handleDownloadSupplierCsvTemplate = () => {
+    const sample = [
+      "Supplier Name,Category,Contact Person,Phone,Email,Lead Time Days,Material,Contracted Price,MOQ",
+      "Lahore Prime Spices,Spices & Seasonings,Bilal Tariq,+92 300 5566778,sales@primespices.pk,2,Seasoned Flour / Maida,170,25",
+      "Indus Packaging Works,Packaging,Sanaullah Khan,+92 321 8877665,orders@induspack.pk,1,Brioche Burger Buns,52,120"
+    ].join("\n");
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "biteflow-suppliers-template.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleCsvUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith(".csv") && file.type && !file.type.includes("csv") && !file.type.includes("text")) {
+      setCsvFeedback({
+        tone: "error",
+        title: "Invalid File Format",
+        messages: ["Please upload a valid .csv file with Supplier Name and Phone columns."]
+      });
+      return;
+    }
+
+    setCsvBusy(true);
+    setCsvFeedback(null);
+    try {
+      const csvText = await file.text();
+      const res = onImportSuppliersCsv
+        ? await onImportSuppliersCsv(csvText, file.name)
+        : { ok: false, errors: ["Supplier CSV import handler is not configured."] };
+      if (res?.ok) {
+        setCsvFeedback({
+          tone: "success",
+          title: res.summary || "Suppliers CSV Imported",
+          messages: res.errors?.length ? res.errors : []
+        });
+      } else {
+        setCsvFeedback({
+          tone: "error",
+          title: "CSV Import Rejected",
+          messages: res?.errors?.length ? res.errors : ["Invalid supplier CSV data."]
+        });
+      }
+    } catch (err) {
+      setCsvFeedback({
+        tone: "error",
+        title: "Import Error",
+        messages: [err?.message || "Could not read CSV file."]
+      });
+    } finally {
+      setCsvBusy(false);
+    }
+  };
 
   const handleSaveMapping = (e) => {
     e.preventDefault();
@@ -61,19 +149,82 @@ function SuppliersHubTab({
             Suppliers &amp; Material Mapping
           </h1>
           <p className="text-sm text-[#574E42] mt-1">
-            Contracted supplier pricing, lead times, MOQs, and 1-click Royal Blue Calling &amp; Emerald WhatsApp restock dispatch.
+            Contracted supplier pricing, lead times, MOQs, CSV bulk import, and 1-click Royal Blue Calling &amp; Emerald WhatsApp restock dispatch.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenAddSupplier}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1E1B18] transition-colors hover:bg-[#FDE047] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Add Supplier</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            data-testid="supplier-csv-input"
+            onChange={handleCsvUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={handleDownloadSupplierCsvTemplate}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 text-xs font-bold text-[#4B4338] hover:bg-[#FAF6EC] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>CSV Template</span>
+          </button>
+          <button
+            type="button"
+            disabled={csvBusy}
+            data-testid="supplier-import-csv-btn"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#FDE047] transition-colors hover:bg-[#332E29] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{csvBusy ? "Importing..." : "Import CSV"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAddSupplier}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1E1B18] transition-colors hover:bg-[#FDE047] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Add Supplier</span>
+          </button>
+        </div>
       </div>
+
+      {csvFeedback && (
+        <div
+          role="status"
+          data-testid="supplier-csv-feedback"
+          className={`rounded-2xl border px-4 py-3 text-xs flex items-start justify-between gap-3 ${
+            csvFeedback.tone === "error"
+              ? "bg-red-50 border-red-200 text-red-800"
+              : "bg-emerald-50 border-emerald-200 text-emerald-900"
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            {csvFeedback.tone === "error" ? (
+              <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-1">
+              <p className="font-bold">{csvFeedback.title}</p>
+              {csvFeedback.messages?.map((m, i) => (
+                <p key={i} className="leading-snug opacity-90">
+                  {m}
+                </p>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCsvFeedback(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Supplier-to-Material Contracted Mapping Table */}
       <section className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">

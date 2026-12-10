@@ -35,7 +35,13 @@ function hydrateErpState(parsed) {
     stockTakes: Array.isArray(parsed.stockTakes) ? parsed.stockTakes : base.stockTakes,
     dismissedAlertIds: Array.isArray(parsed.dismissedAlertIds) ? parsed.dismissedAlertIds : base.dismissedAlertIds,
     aiCampaigns: Array.isArray(parsed.aiCampaigns) ? parsed.aiCampaigns : base.aiCampaigns,
-    aiRndDrafts: Array.isArray(parsed.aiRndDrafts) ? parsed.aiRndDrafts : base.aiRndDrafts
+    aiRndDrafts: Array.isArray(parsed.aiRndDrafts) ? parsed.aiRndDrafts : base.aiRndDrafts,
+    batchRotationConfig: { ...base.batchRotationConfig, ...(parsed.batchRotationConfig || {}) },
+    batchConsumptionLogs: Array.isArray(parsed.batchConsumptionLogs) ? parsed.batchConsumptionLogs : base.batchConsumptionLogs,
+    supplierNotifications: Array.isArray(parsed.supplierNotifications) ? parsed.supplierNotifications : base.supplierNotifications,
+    processedBatchTxIds: Array.isArray(parsed.processedBatchTxIds) ? parsed.processedBatchTxIds : base.processedBatchTxIds,
+    materialEntries: Array.isArray(parsed.materialEntries) ? parsed.materialEntries : base.materialEntries,
+    customers: Array.isArray(parsed.customers) ? parsed.customers : base.customers
   };
 }
 

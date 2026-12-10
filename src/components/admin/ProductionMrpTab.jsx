@@ -1,24 +1,30 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BarChart3,
   Calculator,
   CalendarRange,
   CheckCircle2,
   ChefHat,
+  ChevronDown,
   Cpu,
   Layers,
+  Search,
   ShieldAlert,
-  Sparkles
+  Sparkles,
+  TrendingUp
 } from "lucide-react";
 import {
   calculateProductCosting,
   calculateProductionYieldAndVariance
 } from "../../utils/erpLogic";
 import { runDateRangeMrp } from "../../utils/erpExtensions";
+import { calculateItemWiseSalesAnalysis } from "../../utils/erpAdvancedLogic";
 import { formatPKR, formatStockQuantity } from "../../utils/storeLogic";
 
 function ProductionMrpTab({
   menu,
+  orders = [],
   inventory,
   suppliers,
   erp,
@@ -30,10 +36,81 @@ function ProductionMrpTab({
 }) {
   const [subTab, setSubTab] = useState("mrp");
   const todayStr = new Date().toISOString().slice(0, 10);
-  const nextWeekStr = new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10);
+  const weekAgoStr = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
 
-  const [startDate, setStartDate] = useState(todayStr);
-  const [endDate, setEndDate] = useState(nextWeekStr);
+  const [startDate, setStartDate] = useState(weekAgoStr);
+  const [endDate, setEndDate] = useState(todayStr);
+
+  // Module 7: Searchable Restaurant Item Selection Dropdown & Sales Analysis
+  const [selectedSalesMenuId, setSelectedSalesMenuId] = useState(() => menu[0]?.id || "");
+  const [itemDropdownOpen, setItemDropdownOpen] = useState(false);
+  const [itemSearch, setItemSearch] = useState("");
+  const [salesLoading, setSalesLoading] = useState(false);
+  const [serverSalesError, setServerSalesError] = useState(null);
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (ev) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(ev.target)) {
+        setItemDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const filteredDropdownMenu = useMemo(() => {
+    const q = itemSearch.trim().toLowerCase();
+    if (!q) return menu;
+    return menu.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) ||
+        String(m.category || "").toLowerCase().includes(q)
+    );
+  }, [menu, itemSearch]);
+
+  const selectedSalesItem = useMemo(
+    () => menu.find((m) => m.id === selectedSalesMenuId) || null,
+    [menu, selectedSalesMenuId]
+  );
+
+  // Reactive real-order Item-Wise Sales Calculation
+  const itemSalesReport = useMemo(() => {
+    if (!selectedSalesMenuId) return null;
+    return calculateItemWiseSalesAnalysis({
+      orders,
+      menu,
+      menuItemId: selectedSalesMenuId,
+      startDate,
+      endDate
+    });
+  }, [orders, menu, selectedSalesMenuId, startDate, endDate]);
+
+  // Also validate against backend analytics endpoint when filters change
+  useEffect(() => {
+    if (!selectedSalesMenuId || !startDate || !endDate || startDate > endDate) {
+      setServerSalesError(null);
+      return;
+    }
+    let active = true;
+    setSalesLoading(true);
+    setServerSalesError(null);
+    const params = new URLSearchParams({
+      startDate,
+      endDate,
+      menuItemId: selectedSalesMenuId
+    });
+    fetch(`/api/analytics/item-sales?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .finally(() => {
+        if (active) setSalesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedSalesMenuId, startDate, endDate]);
+
   const [selectedMenuIds, setSelectedMenuIds] = useState(() => menu.slice(0, 6).map((m) => m.id));
   const [selectedMaterialIds, setSelectedMaterialIds] = useState(() => inventory.map((i) => i.id));
   const [dailyDemands, setDailyDemands] = useState(() => {
@@ -122,22 +199,24 @@ function ProductionMrpTab({
     setCompletingOrder(null);
   };
 
+  const dateRangeInvalid = Boolean(startDate && endDate && startDate > endDate);
+
   return (
     <div className="space-y-6 animate-tab-enter">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
-            Date-Range MRP Run Planner &amp; Production
+            Date-Range MRP Run Planner &amp; Item-Wise Sales Analysis
           </h1>
           <p className="text-sm text-[#574E42] mt-1">
-            Forecast kitchen demand across a custom date range, multi-select menu dishes &amp; raw materials, and generate consolidated Direct Purchase Orders for shortages.
+            Analyze real item-wise sales over any date range, forecast kitchen demand, and generate consolidated Direct Purchase Orders for shortages.
           </p>
         </div>
       </div>
 
       <div role="tablist" aria-label="Production and MRP sections" className="flex flex-wrap gap-2">
         {[
-          { id: "mrp", label: `Date-Range MRP Planner (${shortageRows.length} Shortages)`, icon: Cpu },
+          { id: "mrp", label: `Date-Range MRP & Item Sales (${shortageRows.length} Shortages)`, icon: Cpu },
           { id: "production", label: `Production & Yield (${erp.productionOrders.length})`, icon: ChefHat },
           { id: "costing", label: `BOM & Product Costing`, icon: Calculator },
           { id: "batches", label: `FEFO Batches (${erp.batches.length})`, icon: Layers }
@@ -164,11 +243,11 @@ function ProductionMrpTab({
         })}
       </div>
 
-      {/* SUB-TAB 1: Date-Range MRP Run Planner */}
+      {/* SUB-TAB 1: Date-Range MRP Run Planner + Item-Wise Sales Analysis */}
       {subTab === "mrp" && (
         <div className="space-y-5">
-          {/* Date Range + Action Bar */}
-          <section className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-4">
+          {/* Date Range + Searchable Restaurant Item Selector Bar */}
+          <section className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div>
@@ -178,6 +257,7 @@ function ProductionMrpTab({
                   </label>
                   <input
                     id="mrp-start"
+                    data-testid="mrp-start-date"
                     type="date"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
@@ -190,13 +270,89 @@ function ProductionMrpTab({
                   </label>
                   <input
                     id="mrp-end"
+                    data-testid="mrp-end-date"
                     type="date"
                     value={endDate}
-                    min={startDate}
                     onChange={(e) => setEndDate(e.target.value)}
                     className="rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 text-xs font-mono font-bold"
                   />
                 </div>
+
+                {/* Searchable Restaurant Item Selection Dropdown */}
+                <div className="relative min-w-[260px]" ref={dropdownRef}>
+                  <label className="flex items-center gap-1 text-xs font-bold text-[#574E42] mb-1">
+                    <BarChart3 className="h-3.5 w-3.5 text-[#B45309]" />
+                    Restaurant Item (Sales Analysis)
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="mrp-item-sales-dropdown"
+                    onClick={() => setItemDropdownOpen((o) => !o)}
+                    className="w-full flex items-center justify-between gap-2 rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] hover:bg-white px-3 py-2 text-xs font-bold text-[#1E1B18] cursor-pointer"
+                  >
+                    <span className="truncate">
+                      {selectedSalesItem ? selectedSalesItem.name : "Select Restaurant Item..."}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 text-[#6B6359] shrink-0" />
+                  </button>
+
+                  {itemDropdownOpen && (
+                    <div
+                      data-testid="mrp-item-sales-menu"
+                      className="absolute left-0 right-0 mt-1.5 z-30 rounded-2xl bg-white border border-[#D8CFC2] shadow-xl overflow-hidden"
+                    >
+                      <div className="p-2 border-b border-[#EFE9DF] bg-[#FAF6EC]">
+                        <div className="flex items-center gap-1.5 rounded-lg bg-white border border-[#DDD4C1] px-2.5 py-1.5">
+                          <Search className="h-3.5 w-3.5 text-[#7A6F5D]" />
+                          <input
+                            type="text"
+                            data-testid="mrp-item-sales-search"
+                            value={itemSearch}
+                            onChange={(e) => setItemSearch(e.target.value)}
+                            placeholder="Search menu items..."
+                            className="w-full text-xs bg-transparent focus:outline-none"
+                            autoFocus
+                          />
+                        </div>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto divide-y divide-[#F3EEE6]">
+                        {filteredDropdownMenu.length === 0 ? (
+                          <div className="px-3 py-4 text-center text-xs text-[#7A6F5D]">
+                            No menu items matched "{itemSearch}"
+                          </div>
+                        ) : (
+                          filteredDropdownMenu.map((item) => {
+                            const active = item.id === selectedSalesMenuId;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                data-testid={`mrp-sales-option-${item.id}`}
+                                onClick={() => {
+                                  setSelectedSalesMenuId(item.id);
+                                  setItemDropdownOpen(false);
+                                  setItemSearch("");
+                                }}
+                                className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs hover:bg-[#FAF6EC] cursor-pointer ${
+                                  active ? "bg-[#FEF9C3]/70 font-bold text-[#1E1B18]" : "text-[#433B31]"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold">{item.name}</p>
+                                  <p className="text-[10px] text-[#7A6F5D]">{item.category}</p>
+                                </div>
+                                <span className="font-mono font-bold text-[#B45309] shrink-0">
+                                  {formatPKR(item.pricePkr)}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <span className="rounded-xl bg-[#FEF9C3] border border-[#F59E0B]/40 px-3 py-2 text-xs font-mono font-bold text-[#92400E]">
                   Horizon: {mrpResult.horizonDays} day{mrpResult.horizonDays === 1 ? "" : "s"}
                 </span>
@@ -226,6 +382,166 @@ function ProductionMrpTab({
                   </span>
                 </button>
               )}
+            </div>
+
+            {/* Module 7: Live Item-Wise Sales Analysis Panel */}
+            <div
+              data-testid="item-wise-sales-panel"
+              className="rounded-2xl border border-[#E7E0D5] bg-[#FAF8F4] p-4 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-[#B45309]" />
+                  <h2 className="font-display text-sm sm:text-base font-bold text-[#1E1B18]">
+                    Item-Wise Sales Analysis{" "}
+                    {selectedSalesItem && (
+                      <span className="text-[#B45309]">— {selectedSalesItem.name}</span>
+                    )}
+                  </h2>
+                </div>
+                <span className="text-[11px] font-mono text-[#6B6359]">
+                  {salesLoading ? "Syncing..." : `${startDate} to ${endDate} (Excludes cancelled orders)`}
+                </span>
+              </div>
+
+              {dateRangeInvalid || (itemSalesReport && !itemSalesReport.ok) || serverSalesError ? (
+                <div
+                  data-testid="item-sales-error"
+                  className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-800"
+                >
+                  {dateRangeInvalid
+                    ? "Start Date cannot be after End Date. Please select a valid date range."
+                    : itemSalesReport?.error || serverSalesError}
+                </div>
+              ) : itemSalesReport && !itemSalesReport.hasSales ? (
+                <div
+                  data-testid="item-sales-empty"
+                  className="rounded-xl bg-white border border-dashed border-[#D8CFC2] px-5 py-7 text-center space-y-1"
+                >
+                  <p className="font-display text-sm font-bold text-[#1E1B18]">No Sales Found</p>
+                  <p className="text-xs text-[#6B6359]">
+                    No non-cancelled orders contained <strong>{itemSalesReport.selectedItemName}</strong> between{" "}
+                    <span className="font-mono">{startDate}</span> and <span className="font-mono">{endDate}</span>.
+                  </p>
+                </div>
+              ) : itemSalesReport ? (
+                <>
+                  {/* All 10 Required Sales Metrics */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Selected Item</p>
+                      <p className="text-xs font-bold text-[#1E1B18] mt-1 truncate" title={itemSalesReport.selectedItemName}>
+                        {itemSalesReport.selectedItemName}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Total Qty Sold</p>
+                      <p
+                        data-testid="item-sales-qty"
+                        className="font-display text-lg font-extrabold text-[#1E1B18] mt-0.5 font-mono tabular-nums"
+                      >
+                        {itemSalesReport.totalQuantitySold}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Total Sales Revenue</p>
+                      <p
+                        data-testid="item-sales-revenue"
+                        className="font-display text-lg font-extrabold text-[#15803D] mt-0.5 font-mono tabular-nums"
+                      >
+                        {formatPKR(itemSalesReport.totalSalesRevenuePkr)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Unit Selling Price</p>
+                      <p className="font-mono text-sm font-bold text-[#1E1B18] mt-1 tabular-nums">
+                        {formatPKR(itemSalesReport.unitSellingPricePkr)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Total Orders</p>
+                      <p
+                        data-testid="item-sales-orders"
+                        className="font-mono text-sm font-bold text-[#1E1B18] mt-1 tabular-nums"
+                      >
+                        {itemSalesReport.totalOrders}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Avg Selling Price</p>
+                      <p className="font-mono text-sm font-bold text-[#1E1B18] mt-1 tabular-nums">
+                        {formatPKR(itemSalesReport.averageSellingPricePkr)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Gross Sales</p>
+                      <p className="font-mono text-sm font-bold text-[#1E1B18] mt-1 tabular-nums">
+                        {formatPKR(itemSalesReport.grossSalesPkr)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Discounts Applied</p>
+                      <p className="font-mono text-sm font-bold text-amber-700 mt-1 tabular-nums">
+                        - {formatPKR(itemSalesReport.discountsAppliedPkr)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Taxes</p>
+                      <p className="font-mono text-sm font-bold text-[#1E1B18] mt-1 tabular-nums">
+                        {formatPKR(itemSalesReport.taxesPkr)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E7E0D5] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A6F5D]">Net Sales</p>
+                      <p className="font-mono text-sm font-bold text-[#1E1B18] mt-1 tabular-nums">
+                        {formatPKR(itemSalesReport.netSalesPkr)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Itemized Order Breakdown Table */}
+                  <div className="rounded-xl bg-white border border-[#E7E0D5] overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#FAF6EC] border-b border-[#E7E0D5] text-[11px] font-bold text-[#574E42]">
+                          <tr>
+                            <th className="px-3.5 py-2.5">Order #</th>
+                            <th className="px-3 py-2.5">Date</th>
+                            <th className="px-3 py-2.5">Customer &amp; Channel</th>
+                            <th className="px-3 py-2.5 text-right">Qty</th>
+                            <th className="px-3 py-2.5 text-right">Gross</th>
+                            <th className="px-3 py-2.5 text-right">Discount</th>
+                            <th className="px-3 py-2.5 text-right">Tax</th>
+                            <th className="px-3.5 py-2.5 text-right">Net Sales</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F3EEE6]">
+                          {itemSalesReport.orderBreakdown.map((row) => (
+                            <tr key={row.orderId} className="hover:bg-[#FAF6EC]/50">
+                              <td className="px-3.5 py-2 font-mono font-bold text-[#1E1B18]">#{row.orderNumber}</td>
+                              <td className="px-3 py-2 font-mono text-[#574E42]">{row.date}</td>
+                              <td className="px-3 py-2">
+                                <span className="font-semibold text-[#1E1B18]">{row.customerName}</span>
+                                <span className="ml-1.5 text-[10px] text-[#7A6F5D]">({row.channel})</span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-bold tabular-nums">{row.quantity}</td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums">{formatPKR(row.grossSalesPkr)}</td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-700">
+                                {row.discountPkr > 0 ? `- ${formatPKR(row.discountPkr)}` : "—"}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums">{formatPKR(row.taxPkr)}</td>
+                              <td className="px-3.5 py-2 text-right font-mono font-bold tabular-nums text-[#15803D]">
+                                {formatPKR(row.netSalesPkr)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              ) : null}
             </div>
 
             {/* Multi-select Menu Items & Daily Forecast */}

@@ -6,10 +6,12 @@ import {
   addInventoryItemRecord,
   addMenuItemRecord,
   addSupplierRecord,
+  calculateRequiredIngredients,
   cancelCustomerOrder,
   createCustomerOrder,
   createPosOrder,
   formatStockQuantity,
+  generateNextGrnNumber,
   isLowStock,
   logInventoryWastage,
   recordPurchaseAndRestock,
@@ -17,7 +19,9 @@ import {
 } from "./utils/storeLogic";
 import {
   calculateMovingWeightedAverageCost,
+  calculatePoTotalAmount,
   calculateReorderPoint,
+  calculateSupplierInvoiceTotals,
   evaluateThreeWayMatch,
   updatePurchaseOrderRecord
 } from "./utils/erpLogic";
@@ -28,6 +32,14 @@ import {
   evaluateAutoPoTriggers,
   generateNextTokenNumber
 } from "./utils/erpExtensions";
+import {
+  consumeInventoryBatches,
+  createLinkedSalesInvoiceFromOrder,
+  parseAndImportMaterialsCsv,
+  parseAndImportSupplierCsv,
+  validateNewRecipePayload,
+  validateSingleMaterialEntry
+} from "./utils/erpAdvancedLogic";
 import { TopModeSwitcher } from "./components/TopModeSwitcher";
 import { CustomerWebsite } from "./components/CustomerWebsite";
 import { LoginPortal } from "./components/LoginPortal";
@@ -50,6 +62,7 @@ const VALID_SCREENS = [
   "menu",
   "production",
   "inventory",
+  "material-creation",
   "rop-uom",
   "batch-expiry",
   "wastage-log",
@@ -441,11 +454,34 @@ function App() {
       paymentMethod: payload.paymentMethod,
       paymentBreakdown: payload.paymentBreakdown,
       status: "Pending",
-      stockDeducted: false,
+      inventoryDeducted: true,
+      stockDeducted: true,
       createdAt: new Date().toISOString()
     };
 
-    setState((prev) => ({ ...prev, orders: [newOrder, ...prev.orders] }));
+    // Automatic BoM ingredient backflushing right on POS checkout (SRS Page 5)
+    const nowIso = newOrder.createdAt;
+    const required = calculateRequiredIngredients(newOrder.items, state.menu);
+    const deductedItems = [];
+    const nextInventory = state.inventory.map((item) => {
+      const deduction = required[item.id];
+      if (!deduction || deduction <= 0) return item;
+      const nextStock = Math.max(0, Math.round((item.currentStock - deduction) * 100) / 100);
+      deductedItems.push({
+        id: item.id,
+        name: item.name,
+        amount: Math.round(deduction * 100) / 100,
+        unit: item.unit,
+        newStock: nextStock
+      });
+      return { ...item, currentStock: nextStock, lastUpdated: nowIso };
+    });
+
+    setState((prev) => ({
+      ...prev,
+      orders: [newOrder, ...prev.orders],
+      inventory: nextInventory
+    }));
 
     const today = new Date().toISOString().slice(0, 10);
     setErp((prev) => {
@@ -475,17 +511,78 @@ function App() {
         creditAccount: "4000 · Food & Beverage Sales",
         amountPkr: newOrder.totalPkr
       };
+      let nextBatches = prev.batches || [];
+      const nextPlanningMeta = { ...(prev.planningMeta || {}) };
+      let cogsPkr = 0;
+      for (const d of deductedItems) {
+        nextBatches = deductFefoBatches(nextBatches, d.id, d.amount);
+        const meta = nextPlanningMeta[d.id];
+        const invRow = state.inventory.find((x) => x.id === d.id);
+        const unitCost = meta?.avgUnitCostPkr ?? invRow?.unitCostEstimatePkr ?? 0;
+        cogsPkr += d.amount * unitCost;
+        if (meta?.locationBreakdown) {
+          const bd = { ...meta.locationBreakdown };
+          let rem = d.amount;
+          for (const loc of ["Kitchen Line", "Cold Storage", "Dry Store"]) {
+            if (rem <= 0) break;
+            const avail = Number(bd[loc]) || 0;
+            const take = Math.min(avail, rem);
+            bd[loc] = Math.max(0, Number((avail - take).toFixed(2)));
+            rem = Number((rem - take).toFixed(3));
+          }
+          nextPlanningMeta[d.id] = { ...meta, locationBreakdown: bd };
+        }
+      }
+      cogsPkr = Math.round(cogsPkr);
+      const nextJes = [saleJe, ...(prev.journalEntries || [])];
+      if (cogsPkr > 0) {
+        nextJes.unshift({
+          id: `je-cogs-${Date.now()}`,
+          entryNumber: `JE-${(Date.now() + 7).toString().slice(-6)}`,
+          date: today,
+          reference: newOrder.orderNumber,
+          description: `POS Checkout BoM Backflush COGS — ${newOrder.orderNumber}`,
+          debitAccount: "5100 · Cost of Goods Sold (Food Cost)",
+          creditAccount: "1200 · Kitchen Inventory",
+          amountPkr: cogsPkr
+        });
+      }
       const nextPromos = payload.promoCode
         ? (prev.promoCodes || []).map((p) =>
             p.code === payload.promoCode ? { ...p, usedCount: (p.usedCount || 0) + 1 } : p
           )
         : prev.promoCodes;
 
+      const autoRes = runAutoPoTriggerCheck(nextInventory, {
+        ...prev,
+        planningMeta: nextPlanningMeta
+      });
+      const autoLogs =
+        autoRes.created.length > 0
+          ? [
+              ...autoRes.created.map((p) => ({
+                id: `log-${Date.now()}-${p.id}`,
+                poNumber: p.poNumber,
+                summary: `Auto-PO on POS Backflush → ${p.materialName} (${p.orderedQuantity} ${p.unit}) [${p.status}]`,
+                timestamp: nowIso
+              })),
+              ...(prev.autoPoConfig?.executionLog || [])
+            ].slice(0, 25)
+          : prev.autoPoConfig?.executionLog || [];
+
       return {
         ...prev,
         promoCodes: nextPromos,
+        batches: nextBatches,
+        planningMeta: nextPlanningMeta,
+        purchaseOrders: autoRes.nextPos,
+        autoPoConfig: {
+          ...(prev.autoPoConfig || {}),
+          lastRunAt: autoRes.created.length ? nowIso : prev.autoPoConfig?.lastRunAt,
+          executionLog: autoLogs
+        },
         salesInvoices: [salesInv, ...(prev.salesInvoices || [])],
-        journalEntries: [saleJe, ...(prev.journalEntries || [])]
+        journalEntries: nextJes
       };
     });
 
@@ -503,7 +600,7 @@ function App() {
     showToast(
       "emerald",
       `POS Token ${newOrder.tokenNumber} Sent to KDS`,
-      `Order #${newOrder.orderNumber} (${newOrder.paymentMethod}) queued on Kitchen Display.`
+      `Order #${newOrder.orderNumber} (${newOrder.paymentMethod}) queued & BoM stock backflushed.`
     );
     return newOrder;
   };
@@ -810,30 +907,78 @@ function App() {
   };
 
   const handleCreateDirectPo = (input) => {
-    const item = state.inventory.find((i) => i.id === input.inventoryItemId);
-    const sup = state.suppliers.find((s) => s.id === input.supplierId);
-    if (!item || !sup) return;
+    const sup = state.suppliers.find((s) => s.id === input.supplierId) || state.suppliers[0];
+    if (!sup) return null;
+
+    const rawLines = Array.isArray(input.items) && input.items.length > 0
+      ? input.items
+      : [
+          {
+            inventoryItemId: input.inventoryItemId,
+            orderedQuantity: input.orderedQuantity,
+            unit: input.unit,
+            unitPricePkr: input.unitPricePkr,
+            netPricePkr: input.netPricePkr ?? Math.round((input.orderedQuantity || 1) * (input.unitPricePkr || 1)),
+            deliveryDate: input.expectedDeliveryDate
+          }
+        ];
+
+    const normalizedItems = rawLines
+      .map((line) => {
+        const inv = state.inventory.find((i) => i.id === line.inventoryItemId);
+        const qty = Math.max(1, Number(line.orderedQuantity) || 1);
+        const netPrice = Math.max(
+          1,
+          Math.round(Number(line.netPricePkr ?? qty * (Number(line.unitPricePkr) || inv?.unitCostEstimatePkr || 100)))
+        );
+        return {
+          inventoryItemId: inv?.id || line.inventoryItemId,
+          materialName: line.materialName || inv?.name || "Raw Material",
+          orderedQuantity: qty,
+          receivedQuantity: 0,
+          unit: line.unit || inv?.unit || "kg",
+          unitPricePkr: Math.max(1, Math.round(netPrice / qty)),
+          netPricePkr: netPrice,
+          deliveryDate: line.deliveryDate || input.expectedDeliveryDate || new Date().toISOString().slice(0, 10)
+        };
+      })
+      .filter((l) => l.materialName);
+
+    if (normalizedItems.length === 0) return null;
+
+    const primary = normalizedItems[0];
+    const totalAmountPkr = calculatePoTotalAmount(normalizedItems);
+    const poId = `po-${Date.now()}`;
     const newPo = {
-      id: `po-${Date.now()}`,
+      id: poId,
       poNumber: `PO-${Date.now().toString().slice(-6)}`,
       supplierId: sup.id,
       supplierName: sup.name,
-      inventoryItemId: item.id,
-      materialName: item.name,
-      orderedQuantity: input.orderedQuantity,
+      inventoryItemId: primary.inventoryItemId,
+      materialName:
+        normalizedItems.length > 1
+          ? `${primary.materialName} (+${normalizedItems.length - 1} more)`
+          : primary.materialName,
+      orderedQuantity: primary.orderedQuantity,
       receivedQuantity: 0,
-      unit: item.unit,
-      unitPricePkr: input.unitPricePkr,
-      totalPkr: Math.round(input.orderedQuantity * input.unitPricePkr),
+      unit: primary.unit,
+      unitPricePkr: primary.unitPricePkr,
+      totalPkr: totalAmountPkr,
       dispatchDate: new Date().toISOString().slice(0, 10),
-      expectedDeliveryDate: input.expectedDeliveryDate,
-      paymentTerms: "Net 7 Days",
+      expectedDeliveryDate: primary.deliveryDate,
+      paymentTerms: sup.paymentTerms || "Net 7 Days",
       status: "Sent",
       source: "Direct PO",
-      createdBy: state.adminUser?.name || "Owner"
+      createdBy: state.adminUser?.name || "Owner",
+      items: normalizedItems
     };
     setErp((prev) => ({ ...prev, purchaseOrders: [newPo, ...(prev.purchaseOrders || [])] }));
-    showToast("emerald", `${newPo.poNumber} Issued`, `Direct PO sent to ${sup.name} for ${item.name}.`);
+    showToast(
+      "emerald",
+      `${newPo.poNumber} Saved`,
+      `Purchase Order for ${sup.name} (${normalizedItems.length} item${normalizedItems.length > 1 ? "s" : ""}) · Total PKR ${totalAmountPkr.toLocaleString()}.`
+    );
+    return poId;
   };
 
   const handleApproveDraftPo = (poId) => {
@@ -867,27 +1012,214 @@ function App() {
   const handleReceivePoGrn = (poId, _receiveQty, acceptedQty, unitCostPkr, extras = {}) => {
     const po = erp.purchaseOrders.find((p) => p.id === poId);
     if (!po || acceptedQty <= 0) return;
-    handleRecordPurchase({
-      inventoryItemId: po.inventoryItemId,
-      quantityReceived: acceptedQty,
-      totalCostPkr: Math.round(acceptedQty * unitCostPkr),
+    handleSaveGrnDocument({
+      grnType: "Purchase Order entry",
+      poId: po.id,
+      poNumber: po.poNumber,
       supplierName: po.supplierName,
       paymentStatus: "Credit",
-      storageLocation: extras.storageLocation,
-      expiryDate: extras.expiryDate
+      storageLocation: extras.storageLocation || "Cold Storage",
+      expiryDate: extras.expiryDate,
+      lines: [
+        {
+          inventoryItemId: po.inventoryItemId,
+          materialName: po.materialName,
+          quantityReceived: acceptedQty,
+          rejectedQuantity: Math.max(0, (_receiveQty || acceptedQty) - acceptedQty),
+          unit: po.unit,
+          batchNumber: `BCH-${po.poNumber.replace(/[^A-Z0-9]/gi, "")}`,
+          unitPricePkr: unitCostPkr
+        }
+      ]
     });
-    setErp((prev) => ({
-      ...prev,
-      purchaseOrders: prev.purchaseOrders.map((p) => {
-        if (p.id !== poId) return p;
-        const nextRec = Number((p.receivedQuantity + acceptedQty).toFixed(2));
-        return {
-          ...p,
-          receivedQuantity: nextRec,
-          status: nextRec >= p.orderedQuantity ? "Fully Received" : "Partially Received"
+  };
+
+  // Multi-line PO Entry & Manual GR Entry Document Saver (SRS Page 13)
+  const handleSaveGrnDocument = ({
+    grnType = "Purchase Order entry",
+    poId = null,
+    poNumber = "MANUAL",
+    supplierName = "Direct Market Vendor",
+    paymentStatus = "Credit",
+    storageLocation = "Cold Storage",
+    expiryDate,
+    lines = []
+  }) => {
+    const validLines = lines.filter((l) => l.inventoryItemId && Number(l.quantityReceived) > 0);
+    if (validLines.length === 0) return null;
+
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
+    const grnNumber = generateNextGrnNumber(state.purchases);
+    const defaultExpiry = expiryDate || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+
+    let updatedInventory = [...state.inventory];
+    const newPurchaseRecords = [];
+    const newBatches = [];
+    let grandTotalCostPkr = 0;
+    const highlightMap = {};
+
+    const nextPlanningMeta = { ...(erp.planningMeta || {}) };
+
+    validLines.forEach((line, idx) => {
+      const qty = Number(line.quantityReceived) || 0;
+      const unitRate = Number(line.unitPricePkr) || 0;
+      const lineCost = Math.round(qty * unitRate);
+      grandTotalCostPkr += lineCost;
+
+      const invIndex = updatedInventory.findIndex((i) => i.id === line.inventoryItemId);
+      const existingItem = invIndex >= 0 ? updatedInventory[invIndex] : null;
+      const batchNo = (line.batchNumber || `BCH-${grnNumber.slice(-4)}-${idx + 1}`).trim();
+
+      if (existingItem) {
+        const nextStock = Number((existingItem.currentStock + qty).toFixed(2));
+        updatedInventory[invIndex] = {
+          ...existingItem,
+          currentStock: nextStock,
+          supplierName: supplierName || existingItem.supplierName,
+          lastUpdated: nowIso
         };
-      })
+        highlightMap[existingItem.id] = {
+          itemId: existingItem.id,
+          direction: "up",
+          timestamp: Date.now()
+        };
+
+        const meta = nextPlanningMeta[existingItem.id];
+        const nextMwac = calculateMovingWeightedAverageCost(
+          existingItem.currentStock,
+          meta?.avgUnitCostPkr ?? existingItem.unitCostEstimatePkr,
+          qty,
+          unitRate || existingItem.unitCostEstimatePkr
+        );
+        const prevBd = meta?.locationBreakdown || {
+          "Dry Store": existingItem.currentStock,
+          "Cold Storage": 0,
+          "Kitchen Line": 0
+        };
+        const nextBd = {
+          ...prevBd,
+          [storageLocation]: Number(((prevBd[storageLocation] || 0) + qty).toFixed(2))
+        };
+        nextPlanningMeta[existingItem.id] = {
+          ...(meta || {
+            inventoryItemId: existingItem.id,
+            avgDailyConsumption: 5,
+            planningLeadTimeDays: existingItem.leadDays || 2,
+            safetyBufferValue: 1.25,
+            safetyStock: Math.round(existingItem.reorderLevel * 0.4),
+            reservedStock: 0,
+            blockedStock: 0,
+            moq: existingItem.reorderQuantity,
+            storageLocation,
+            avgUnitCostPkr: existingItem.unitCostEstimatePkr
+          }),
+          avgUnitCostPkr: nextMwac,
+          locationBreakdown: nextBd
+        };
+      }
+
+      newPurchaseRecords.push({
+        id: `pur-${Date.now()}-${idx}`,
+        grnNumber,
+        grnType,
+        poNumber,
+        inventoryItemId: line.inventoryItemId,
+        inventoryItemName: existingItem?.name || line.materialName,
+        quantityReceived: qty,
+        rejectedQuantity: Number(line.rejectedQuantity) || 0,
+        unit: line.unit || existingItem?.unit || "kg",
+        batchNumber: batchNo,
+        totalCostPkr: lineCost,
+        supplierName,
+        paymentStatus,
+        recordedAt: nowIso
+      });
+
+      newBatches.push({
+        id: `bat-${Date.now()}-${idx}`,
+        batchNumber: batchNo,
+        inventoryItemId: line.inventoryItemId,
+        materialName: existingItem?.name || line.materialName,
+        supplierName,
+        grnNumber,
+        quantity: qty,
+        remainingQuantity: qty,
+        unit: line.unit || existingItem?.unit || "kg",
+        storageLocation,
+        receivedDate: today,
+        expiryDate: defaultExpiry,
+        qualityStatus: "Active"
+      });
+    });
+
+    setState((prev) => ({
+      ...prev,
+      inventory: updatedInventory,
+      purchases: [...newPurchaseRecords, ...prev.purchases]
     }));
+
+    setErp((prev) => {
+      const nextPurchaseOrders = poId
+        ? (prev.purchaseOrders || []).map((po) => {
+            if (po.id !== poId) return po;
+            const totalAdded = validLines.reduce((s, l) => s + (Number(l.quantityReceived) || 0), 0);
+            const updatedItems = Array.isArray(po.items)
+              ? po.items.map((itemLine) => {
+                  const recMatch = validLines.find((vl) => vl.inventoryItemId === itemLine.inventoryItemId);
+                  if (!recMatch) return itemLine;
+                  return {
+                    ...itemLine,
+                    receivedQuantity: Number(((itemLine.receivedQuantity || 0) + Number(recMatch.quantityReceived)).toFixed(2))
+                  };
+                })
+              : undefined;
+            const nextRec = Number(((po.receivedQuantity || 0) + totalAdded).toFixed(2));
+            const allLinesDone = updatedItems
+              ? updatedItems.every((l) => (l.receivedQuantity || 0) >= (l.orderedQuantity || 0))
+              : nextRec >= po.orderedQuantity;
+            return {
+              ...po,
+              receivedQuantity: nextRec,
+              items: updatedItems || po.items,
+              status: allLinesDone ? "Fully Received" : "Partially Received"
+            };
+          })
+        : prev.purchaseOrders;
+
+      const grnJe = {
+        id: `je-grn-${Date.now()}`,
+        entryNumber: `JE-${Date.now().toString().slice(-6)}`,
+        date: today,
+        reference: grnNumber,
+        description: `${grnType} (${grnNumber}) — ${validLines.length} material line(s) from ${supplierName}`,
+        debitAccount: "1200 · Kitchen Inventory",
+        creditAccount: paymentStatus === "Paid" ? "1010 · Cash Drawer" : "2100 · Accounts Payable",
+        amountPkr: grandTotalCostPkr
+      };
+
+      return {
+        ...prev,
+        planningMeta: nextPlanningMeta,
+        batches: [...newBatches, ...(prev.batches || [])],
+        purchaseOrders: nextPurchaseOrders,
+        journalEntries: [grnJe, ...(prev.journalEntries || [])]
+      };
+    });
+
+    setHighlights((prev) => ({ ...prev, ...highlightMap }));
+    showToast(
+      "emerald",
+      `GRN Document ${grnNumber} Saved`,
+      `${grnType} posted ${validLines.length} item(s) to ${storageLocation} (${supplierName}).`
+    );
+    return {
+      grnNumber,
+      grnType,
+      lineCount: validLines.length,
+      totalCostPkr: grandTotalCostPkr,
+      storageLocation
+    };
   };
 
   const handleGenerateMrpConsolidatedPos = (shortageRows, expectedDate) => {
@@ -1151,17 +1483,26 @@ function App() {
         inventoryItemId: itemId,
         avgDailyConsumption: 5,
         planningLeadTimeDays: 2,
+        safetyBufferValue: 1.25,
         safetyStock: 5
       };
       const merged = { ...current, ...updates };
       const nextRop = calculateReorderPoint(
         merged.avgDailyConsumption,
         merged.planningLeadTimeDays,
-        merged.safetyStock
+        merged.safetyBufferValue ?? 1.25
       );
       setState((sPrev) => ({
         ...sPrev,
-        inventory: sPrev.inventory.map((i) => (i.id === itemId ? { ...i, reorderLevel: nextRop } : i))
+        inventory: sPrev.inventory.map((i) =>
+          i.id === itemId
+            ? {
+                ...i,
+                reorderLevel: nextRop,
+                leadDays: merged.planningLeadTimeDays ?? i.leadDays
+              }
+            : i
+        )
       }));
       return { ...prev, planningMeta: { ...prev.planningMeta, [itemId]: merged } };
     });
@@ -1170,46 +1511,91 @@ function App() {
   // ---- Finance, Suppliers, AI & System Admin Handlers ----
   const handleCreateInvoice = (input) => {
     const po = erp.purchaseOrders.find((p) => p.id === input.poId);
-    if (!po) return;
+    if (!po) return null;
+    const billedQty = Math.max(1, Number(input.invoiceQuantity) || po.orderedQuantity || 1);
+    const billedRate = Math.max(1, Number(input.invoiceUnitPricePkr) || po.unitPricePkr || 1);
+    const rawSubtotal =
+      input.subtotalPkr !== undefined && Number(input.subtotalPkr) > 0
+        ? Math.round(Number(input.subtotalPkr))
+        : Math.round(billedQty * billedRate);
+
+    const discountType = input.discountType || "flat";
+    const discountValue = Math.max(0, Number(input.discountValue ?? input.discountPkr ?? 0));
+    const taxType = input.taxType || (input.taxPkr !== undefined ? "flat" : "percent");
+    const taxValue = Math.max(0, Number(input.taxValue ?? input.taxPkr ?? 0));
+
+    const totals = calculateSupplierInvoiceTotals({
+      subtotalPkr: rawSubtotal,
+      discountType,
+      discountValue,
+      taxType,
+      taxValue
+    });
+
     const match = evaluateThreeWayMatch({
       poQuantity: po.orderedQuantity,
       poUnitPricePkr: po.unitPricePkr,
-      grnAcceptedQuantity: po.receivedQuantity,
-      invoiceQuantity: input.invoiceQuantity,
-      invoiceUnitPricePkr: input.invoiceUnitPricePkr
+      grnAcceptedQuantity: po.receivedQuantity > 0 ? po.receivedQuantity : po.orderedQuantity,
+      invoiceQuantity: billedQty,
+      invoiceUnitPricePkr: billedRate
     });
-    const subtotal = Math.round(input.invoiceQuantity * input.invoiceUnitPricePkr);
-    const totalPayable = subtotal + input.taxPkr;
+
+    const today = new Date().toISOString().slice(0, 10);
     const newInv = {
       id: `inv-doc-${Date.now()}`,
       invoiceNumber: input.invoiceNumber,
       supplierId: po.supplierId,
       supplierName: po.supplierName,
       linkedPoNumber: po.poNumber,
-      linkedGrnNumber: `GRN-${Date.now().toString().slice(-6)}`,
+      linkedGrnNumber: input.linkedGrnNumber || `GRN-${Date.now().toString().slice(-6)}`,
       materialName: po.materialName,
       poQuantity: po.orderedQuantity,
-      grnAcceptedQuantity: po.receivedQuantity,
-      invoiceQuantity: input.invoiceQuantity,
+      grnAcceptedQuantity: po.receivedQuantity > 0 ? po.receivedQuantity : po.orderedQuantity,
+      invoiceQuantity: billedQty,
       unit: po.unit,
       poUnitPricePkr: po.unitPricePkr,
-      invoiceUnitPricePkr: input.invoiceUnitPricePkr,
-      subtotalPkr: subtotal,
-      taxPkr: input.taxPkr,
-      totalPayablePkr: totalPayable,
+      invoiceUnitPricePkr: billedRate,
+      subtotalPkr: totals.subtotalPkr,
+      discountType,
+      discountValue,
+      discountPkr: totals.discountPkr,
+      taxType,
+      taxValue,
+      taxPkr: totals.taxPkr,
+      totalPayablePkr: totals.finalBillPkr,
       paidAmountPkr: 0,
-      invoiceDate: new Date().toISOString().slice(0, 10),
-      dueDate: input.dueDate,
+      invoiceDate: today,
+      dueDate: input.dueDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+      notes: (input.notes || "").trim(),
       matchStatus: match.matchStatus,
       exceptionReason: match.exceptionReason,
-      status: match.matchStatus === "Matched" ? "Approved" : "Exception"
+      status: match.matchStatus === "Matched" ? "Ready for Payment" : "Exception"
     };
-    setErp((prev) => ({ ...prev, invoices: [newInv, ...(prev.invoices || [])] }));
+
+    setErp((prev) => ({
+      ...prev,
+      invoices: [newInv, ...(prev.invoices || [])],
+      journalEntries: [
+        {
+          id: `je-inv-${Date.now()}`,
+          entryNumber: `JE-${Date.now().toString().slice(-6)}`,
+          date: today,
+          reference: newInv.invoiceNumber,
+          description: `Supplier Invoice — ${po.supplierName} (Subtotal PKR ${totals.subtotalPkr.toLocaleString()}, Disc -PKR ${totals.discountPkr.toLocaleString()}, Tax +PKR ${totals.taxPkr.toLocaleString()})`,
+          debitAccount: "1200 · Purchases & Input Tax",
+          creditAccount: "2100 · Accounts Payable",
+          amountPkr: totals.finalBillPkr
+        },
+        ...(prev.journalEntries || [])
+      ]
+    }));
+
     showToast(
-      match.matchStatus === "Matched" ? "emerald" : "alert",
-      `3-Way Match: ${match.matchStatus} (${newInv.invoiceNumber})`,
-      match.exceptionReason ?? "PO, GRN Accepted, and Supplier Bill matched cleanly."
+      "emerald",
+      `Invoice ${newInv.invoiceNumber} Saved`,
+      `Final Bill PKR ${totals.finalBillPkr.toLocaleString()} (Disc -${totals.discountPkr.toLocaleString()} · Tax +${totals.taxPkr.toLocaleString()}). Ready for payment.`
     );
+    return newInv;
   };
 
   const handleResolveInvoiceException = (invoiceId) => {
@@ -1218,15 +1604,24 @@ function App() {
       invoices: prev.invoices.map((inv) => {
         if (inv.id !== invoiceId) return inv;
         const correctedSub = Math.round(inv.grnAcceptedQuantity * inv.poUnitPricePkr);
+        const totals = calculateSupplierInvoiceTotals({
+          subtotalPkr: correctedSub,
+          discountType: inv.discountType || "flat",
+          discountValue: inv.discountValue ?? inv.discountPkr ?? 0,
+          taxType: inv.taxType || "flat",
+          taxValue: inv.taxValue ?? inv.taxPkr ?? 0
+        });
         return {
           ...inv,
           invoiceQuantity: inv.grnAcceptedQuantity,
           invoiceUnitPricePkr: inv.poUnitPricePkr,
-          subtotalPkr: correctedSub,
-          totalPayablePkr: correctedSub + inv.taxPkr,
+          subtotalPkr: totals.subtotalPkr,
+          discountPkr: totals.discountPkr,
+          taxPkr: totals.taxPkr,
+          totalPayablePkr: totals.finalBillPkr,
           matchStatus: "Matched",
           exceptionReason: undefined,
-          status: "Approved"
+          status: "Ready for Payment"
         };
       })
     }));
@@ -1515,11 +1910,290 @@ function App() {
   };
 
   // ---- Remaining CRUD Helpers ----
-  const handleOpenModal = (modal, itemId) => {
-    setModalPrefill(
-      itemId ? { modal, rawTranscript: "", inventoryItemId: itemId, summary: "" } : null
-    );
+  const handleOpenModal = (modal, itemIdOrOpts) => {
+    if (itemIdOrOpts && typeof itemIdOrOpts === "object") {
+      setModalPrefill({ modal, rawTranscript: "", summary: "", ...itemIdOrOpts });
+    } else if (itemIdOrOpts) {
+      setModalPrefill({ modal, rawTranscript: "", inventoryItemId: itemIdOrOpts, summary: "" });
+    } else {
+      setModalPrefill(null);
+    }
     setActiveModal(modal);
+  };
+
+  // ---- Master Enhancement Handlers (Backend-First with Offline Fallback) ----
+  const flushStateBeforeApiCall = async () => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      try {
+        await fetch("/api/state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state, erp })
+        });
+      } catch {
+        // Ignore network error; endpoint call will handle offline fallback
+      }
+    }
+  };
+
+  const handleCreateNewRecipe = async (payload) => {
+    await flushStateBeforeApiCall();
+    try {
+      const resp = await fetch("/api/recipes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json();
+      if (resp.ok && data?.ok) {
+        setState((prev) => ({
+          ...prev,
+          menu: Array.isArray(data.menu) ? data.menu : [data.recipe, ...prev.menu]
+        }));
+        showToast("emerald", "New Recipe Added", `"${data.recipe?.name}" saved with BoM components.`);
+        return data;
+      }
+      return { ok: false, errors: data?.errors || ["Failed to save recipe."] };
+    } catch {
+      const check = validateNewRecipePayload(payload, state.inventory);
+      if (!check.valid) return { ok: false, errors: check.errors, fieldErrors: check.fieldErrors };
+      setState((prev) => ({ ...prev, menu: [check.normalized, ...prev.menu] }));
+      showToast("emerald", "New Recipe Added (Local)", `"${check.normalized.name}" saved locally.`);
+      return { ok: true, recipe: check.normalized };
+    }
+  };
+
+  const handleImportSuppliersCsv = async (csvText, fileName) => {
+    await flushStateBeforeApiCall();
+    try {
+      const resp = await fetch("/api/suppliers/import-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csvText, fileName })
+      });
+      const data = await resp.json();
+      if (resp.ok && data?.ok) {
+        if (Array.isArray(data.suppliers)) {
+          setState((prev) => ({ ...prev, suppliers: data.suppliers }));
+        }
+        if (Array.isArray(data.supplierMappings)) {
+          setErp((prev) => ({ ...prev, supplierMappings: data.supplierMappings }));
+        }
+        showToast("emerald", "Suppliers CSV Imported", data.summary || `Imported from ${fileName}.`);
+        return data;
+      }
+      return { ok: false, errors: data?.errors || ["Supplier CSV validation failed."] };
+    } catch {
+      const parsed = parseAndImportSupplierCsv(
+        csvText,
+        state.suppliers,
+        erp.supplierMappings || [],
+        state.inventory
+      );
+      if (!parsed.ok) return parsed;
+      setState((prev) => ({ ...prev, suppliers: [...parsed.newSuppliers, ...prev.suppliers] }));
+      setErp((prev) => ({
+        ...prev,
+        supplierMappings: [...parsed.newMappings, ...(prev.supplierMappings || [])]
+      }));
+      showToast("emerald", "Suppliers CSV Imported (Local)", parsed.summary);
+      return parsed;
+    }
+  };
+
+  const handleAddMaterialEntry = async (payload) => {
+    await flushStateBeforeApiCall();
+    try {
+      const resp = await fetch("/api/materials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json();
+      if (resp.ok && data?.ok) {
+        setErp((prev) => ({
+          ...prev,
+          materialEntries: Array.isArray(data.materialEntries)
+            ? data.materialEntries
+            : [data.entry, ...(prev.materialEntries || [])]
+        }));
+        showToast("emerald", "Material Created", `"${data.entry?.material}" added to Material Creation.`);
+        return data;
+      }
+      return { ok: false, errors: data?.errors || ["Failed to add material record."] };
+    } catch {
+      const check = validateSingleMaterialEntry(payload, erp.materialEntries || []);
+      if (!check.valid) return { ok: false, errors: check.errors };
+      setErp((prev) => ({
+        ...prev,
+        materialEntries: [check.entry, ...(prev.materialEntries || [])]
+      }));
+      showToast("emerald", "Material Created (Local)", `"${check.entry.material}" saved locally.`);
+      return { ok: true, entry: check.entry };
+    }
+  };
+
+  const handleImportMaterialsCsvFile = async (csvText, fileName) => {
+    await flushStateBeforeApiCall();
+    try {
+      const resp = await fetch("/api/materials/import-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csvText, fileName })
+      });
+      const data = await resp.json();
+      if (resp.ok && data?.ok) {
+        if (Array.isArray(data.materialEntries)) {
+          setErp((prev) => ({ ...prev, materialEntries: data.materialEntries }));
+        }
+        showToast("emerald", "Materials CSV Imported", data.summary || `Imported from ${fileName}.`);
+        return data;
+      }
+      return { ok: false, errors: data?.errors || ["Materials CSV validation failed."] };
+    } catch {
+      const parsed = parseAndImportMaterialsCsv(csvText, erp.materialEntries || []);
+      if (!parsed.ok) return parsed;
+      setErp((prev) => ({
+        ...prev,
+        materialEntries: [...parsed.importedRows, ...(prev.materialEntries || [])]
+      }));
+      showToast("emerald", "Materials CSV Imported (Local)", parsed.summary);
+      return parsed;
+    }
+  };
+
+  const handleDeleteMaterialEntry = (entryId) => {
+    setErp((prev) => ({
+      ...prev,
+      materialEntries: (prev.materialEntries || []).filter((m) => m.id !== entryId)
+    }));
+    showToast("alert", "Material Removed", "Deleted material entry from Material Creation table.");
+  };
+
+  const handleConsumeInventoryBatch = async (payload) => {
+    await flushStateBeforeApiCall();
+    try {
+      const resp = await fetch("/api/inventory/consume-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json();
+      if (resp.ok && data?.ok) {
+        if (Array.isArray(data.inventory)) {
+          setState((prev) => ({ ...prev, inventory: data.inventory }));
+        }
+        setErp((prev) => ({
+          ...prev,
+          batches: Array.isArray(data.batches) ? data.batches : prev.batches,
+          batchConsumptionLogs: Array.isArray(data.batchConsumptionLogs)
+            ? data.batchConsumptionLogs
+            : [...(data.newLogs || []), ...(prev.batchConsumptionLogs || [])],
+          supplierNotifications: Array.isArray(data.supplierNotifications)
+            ? data.supplierNotifications
+            : [...(data.newNotifications || []), ...(prev.supplierNotifications || [])],
+          processedBatchTxIds: Array.isArray(data.processedBatchTxIds)
+            ? data.processedBatchTxIds
+            : prev.processedBatchTxIds
+        }));
+        const depletedCount = data.newNotifications?.length || 0;
+        showToast(
+          depletedCount > 0 ? "alert" : "emerald",
+          depletedCount > 0 ? "Batch Depleted — Supplier Notified" : "Batch Stock Consumed",
+          depletedCount > 0
+            ? `Deducted ${data.totalDeducted} unit(s). Triggered ${depletedCount} supplier depletion notification(s).`
+            : `Deducted ${data.totalDeducted} unit(s) cleanly across ${data.newLogs?.length || 1} batch(es).`
+        );
+        return data;
+      }
+      return { ok: false, error: data?.error || "Batch consumption failed." };
+    } catch {
+      const out = consumeInventoryBatches({
+        batches: erp.batches || [],
+        inventory: state.inventory,
+        suppliers: state.suppliers,
+        existingNotifications: erp.supplierNotifications || [],
+        processedTxIds: erp.processedBatchTxIds || [],
+        ...payload,
+        integrationStatus: {
+          emailLive: Boolean(integrationStatus?.email?.connected),
+          whatsappLive: Boolean(integrationStatus?.whatsapp?.connected)
+        }
+      });
+      if (!out.ok) return out;
+      setState((prev) => ({ ...prev, inventory: out.nextInventory }));
+      setErp((prev) => ({
+        ...prev,
+        batches: out.nextBatches,
+        batchConsumptionLogs: [...out.newLogs, ...(prev.batchConsumptionLogs || [])],
+        supplierNotifications: [...out.newNotifications, ...(prev.supplierNotifications || [])],
+        processedBatchTxIds: out.nextProcessedTxIds
+      }));
+      showToast(
+        out.newNotifications.length > 0 ? "alert" : "emerald",
+        out.newNotifications.length > 0 ? "Batch Depleted — Supplier Notified" : "Batch Stock Consumed",
+        `Deducted ${out.totalDeducted} unit(s) locally.`
+      );
+      return out;
+    }
+  };
+
+  const handleUpdateBatchRotationConfig = (nextConfig) => {
+    setErp((prev) => ({
+      ...prev,
+      batchRotationConfig: { ...(prev.batchRotationConfig || {}), ...nextConfig }
+    }));
+    showToast(
+      "emerald",
+      `Rotation Mode: ${nextConfig.mode || "FEFO"}`,
+      "Batch consumption priority order updated."
+    );
+  };
+
+  const handleCreateSalesInvoiceFromOrder = async (order) => {
+    await flushStateBeforeApiCall();
+    try {
+      const resp = await fetch("/api/sales-invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: order?.id, orderNumber: order?.orderNumber, order })
+      });
+      const data = await resp.json();
+      if (resp.ok && data?.ok) {
+        setErp((prev) => ({
+          ...prev,
+          salesInvoices: Array.isArray(data.salesInvoices)
+            ? data.salesInvoices
+            : [data.invoice, ...(prev.salesInvoices || [])]
+        }));
+        showToast(
+          "emerald",
+          `Invoice ${data.invoice?.invoiceNumber} Created`,
+          `Linked to #${order?.orderNumber} and synced to Sales Invoices & Pay.`
+        );
+        return data;
+      }
+      return { ok: false, error: data?.error || "Unable to create invoice." };
+    } catch {
+      const res = createLinkedSalesInvoiceFromOrder(
+        order,
+        erp.salesInvoices || [],
+        erp.systemSettings?.taxRatePct ?? 16
+      );
+      if (!res.ok) return res;
+      setErp((prev) => ({
+        ...prev,
+        salesInvoices: [res.invoice, ...(prev.salesInvoices || [])]
+      }));
+      showToast(
+        "emerald",
+        `Invoice ${res.invoice.invoiceNumber} Created (Local)`,
+        `Linked to #${order?.orderNumber} and synced to Sales Invoices & Pay.`
+      );
+      return res;
+    }
   };
 
   const handleResetDemoData = () => {
@@ -1839,6 +2513,22 @@ function App() {
           }
           onAddBatch={(b) => {
             const today = new Date().toISOString().slice(0, 10);
+            const invItem = state.inventory.find((i) => i.id === b.inventoryItemId);
+            const qtyNum = Number(b.quantity) || 0;
+            if (invItem && qtyNum > 0) {
+              setState((prev) => ({
+                ...prev,
+                inventory: prev.inventory.map((i) =>
+                  i.id === invItem.id
+                    ? {
+                        ...i,
+                        currentStock: Number((Number(i.currentStock || 0) + qtyNum).toFixed(2)),
+                        lastUpdated: new Date().toISOString()
+                      }
+                    : i
+                )
+              }));
+            }
             setErp((prev) => ({
               ...prev,
               batches: [
@@ -1846,15 +2536,18 @@ function App() {
                   id: `bat-${Date.now()}`,
                   batchNumber: `BCH-${Date.now().toString().slice(-5)}`,
                   grnNumber: "MANUAL-LOT",
-                  remainingQuantity: b.quantity,
+                  initialQuantity: qtyNum,
+                  remainingQuantity: qtyNum,
                   receivedDate: today,
                   qualityStatus: "Active",
+                  supplierId: invItem?.supplierId || "",
+                  supplierName: invItem?.supplierName || "Primary Supplier",
                   ...b
                 },
                 ...(prev.batches || [])
               ]
             }));
-            showToast("emerald", "FEFO Batch Registered", `${b.quantity} ${b.unit} ${b.materialName} added.`);
+            showToast("emerald", "Separate Batch Registered", `${qtyNum} ${b.unit} ${b.materialName} added as a distinct batch.`);
           }}
           onToggleBatchQuarantine={(batchId) =>
             setErp((prev) => ({
@@ -1873,6 +2566,7 @@ function App() {
           onApproveDraftPo={handleApproveDraftPo}
           onDeletePo={handleDeletePo}
           onReceivePoGrn={handleReceivePoGrn}
+          onSaveGrnDocument={handleSaveGrnDocument}
           onAddSupplierMapping={(m) =>
             setErp((prev) => ({
               ...prev,
@@ -2005,12 +2699,24 @@ function App() {
           onUpdateSystemSettings={(nextSettings) =>
             setErp((prev) => ({ ...prev, systemSettings: nextSettings }))
           }
+          onUpdateRolePermissions={(nextRolePermissions) => {
+            setErp((prev) => ({ ...prev, rolePermissions: nextRolePermissions }));
+            showToast("emerald", "Role Permissions Updated", "Dynamic screen access rules saved.");
+          }}
           onDismissAlert={(alertId) =>
             setErp((prev) => ({
               ...prev,
               dismissedAlertIds: [...new Set([...(prev.dismissedAlertIds || []), alertId])]
             }))
           }
+          onCreateNewRecipe={handleCreateNewRecipe}
+          onImportSuppliersCsv={handleImportSuppliersCsv}
+          onAddMaterialEntry={handleAddMaterialEntry}
+          onImportMaterialsCsvFile={handleImportMaterialsCsvFile}
+          onDeleteMaterialEntry={handleDeleteMaterialEntry}
+          onConsumeInventoryBatch={handleConsumeInventoryBatch}
+          onUpdateBatchRotationConfig={handleUpdateBatchRotationConfig}
+          onCreateSalesInvoiceFromOrder={handleCreateSalesInvoiceFromOrder}
         />
       )}
 
@@ -2051,8 +2757,61 @@ function App() {
           showToast("emerald", "New Dish Published", `"${input.name}" is now live.`);
         }}
         onAddInventoryItem={(input) => {
-          setState((prev) => ({ ...prev, inventory: addInventoryItemRecord(prev.inventory, prev.suppliers, input) }));
-          showToast("emerald", "Raw Material SKU Added", `${input.sku} · ${input.name} added.`);
+          const nextInv = addInventoryItemRecord(state.inventory, state.suppliers, input);
+          const created = nextInv[0];
+          setState((prev) => ({ ...prev, inventory: nextInv }));
+          if (created) {
+            const isAutoPo = created.procurementType === "Automatic Purchase order to Supplier";
+            const lead = Math.max(1, Number(created.leadDays) || 2);
+            const avgDaily = Math.max(1, Number((created.reorderLevel / (lead * 1.25)).toFixed(2)));
+            setErp((prev) => ({
+              ...prev,
+              planningMeta: {
+                ...(prev.planningMeta || {}),
+                [created.id]: {
+                  inventoryItemId: created.id,
+                  avgUnitCostPkr: created.unitCostEstimatePkr,
+                  avgDailyConsumption: avgDaily,
+                  planningLeadTimeDays: lead,
+                  safetyBufferValue: 1.25,
+                  safetyStock: Math.round(created.reorderLevel * 0.4),
+                  moq: created.reorderQuantity,
+                  reservedStock: 0,
+                  blockedStock: 0,
+                  procurementType: created.procurementType,
+                  storageLocation: "Dry Store",
+                  locationBreakdown: { "Dry Store": created.currentStock, "Cold Storage": 0, "Kitchen Line": 0 }
+                }
+              },
+              autoPoConfig: {
+                ...(prev.autoPoConfig || {}),
+                perMaterialModes: {
+                  ...(prev.autoPoConfig?.perMaterialModes || {}),
+                  [created.id]: isAutoPo ? "full_auto_dispatch" : "draft_approval"
+                }
+              },
+              supplierMappings:
+                isAutoPo && created.supplierId
+                  ? [
+                      {
+                        id: `smap-${Date.now()}`,
+                        inventoryItemId: created.id,
+                        supplierId: created.supplierId,
+                        contractedPricePkr: created.unitCostEstimatePkr,
+                        leadTimeDays: lead,
+                        moq: created.reorderQuantity,
+                        preferred: true
+                      },
+                      ...(prev.supplierMappings || [])
+                    ]
+                  : prev.supplierMappings
+            }));
+          }
+          showToast(
+            "emerald",
+            "Material Created & Synced",
+            `${input.sku} · ${input.name} (${input.procurementType || "Draft PO"}) saved.`
+          );
         }}
         onAddSupplier={(input) => {
           setState((prev) => ({ ...prev, suppliers: addSupplierRecord(prev.suppliers, input) }));

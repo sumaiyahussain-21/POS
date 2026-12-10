@@ -4,6 +4,17 @@ import fs from 'fs/promises';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { createInitialState } from './src/data/seedData.js';
+import { INITIAL_ERP_STATE } from './src/data/erpSeedData.js';
+import {
+  calculateItemWiseSalesAnalysis,
+  consumeInventoryBatches,
+  createLinkedSalesInvoiceFromOrder,
+  parseAndImportMaterialsCsv,
+  parseAndImportSupplierCsv,
+  validateNewRecipePayload,
+  validateSingleMaterialEntry,
+} from './src/utils/erpAdvancedLogic.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -101,6 +112,272 @@ app.post('/api/state/reset', async (_req, res) => {
   } catch (err) {
     console.error('[api/state/reset]', err);
     res.status(500).json({ error: 'Failed to reset persisted database state.' });
+  }
+});
+
+// Serialized transaction lock to guarantee atomic read-modify-write safety
+let dbWriteQueue = Promise.resolve();
+function withDbLock(task) {
+  const run = dbWriteQueue.then(task, task);
+  dbWriteQueue = run.catch(() => {});
+  return run;
+}
+
+async function readOrSeedDb() {
+  const safePath = ensureConfinedDbPath(DB_FILE);
+  try {
+    const raw = await fs.readFile(safePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && parsed.store && parsed.erp) {
+      return parsed;
+    }
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') throw err;
+  }
+  return {
+    version: 4,
+    updatedAt: new Date().toISOString(),
+    store: createInitialState(),
+    erp: structuredClone(INITIAL_ERP_STATE),
+  };
+}
+
+async function writeDbAtomic(store, erp) {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const safePath = ensureConfinedDbPath(DB_FILE);
+  const tmpPath = ensureConfinedDbPath(path.join(DATA_DIR, `biteflow-db.${Date.now()}-${Math.floor(Math.random() * 1000)}.tmp`));
+  const payload = {
+    version: 4,
+    updatedAt: new Date().toISOString(),
+    store,
+    erp,
+  };
+  await fs.writeFile(tmpPath, JSON.stringify(payload), 'utf8');
+  await fs.rename(tmpPath, safePath);
+  return payload;
+}
+
+// MODULE 2: Add New Recipe & BoM
+app.post('/api/recipes', async (req, res) => {
+  try {
+    const result = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const validation = validateNewRecipePayload(req.body, db.store.inventory || []);
+      if (!validation.valid) {
+        return { status: 400, body: { ok: false, errors: validation.errors, fieldErrors: validation.fieldErrors } };
+      }
+      const nextMenu = [validation.normalized, ...(db.store.menu || [])];
+      const nextStore = { ...db.store, menu: nextMenu };
+      await writeDbAtomic(nextStore, db.erp);
+      return { status: 201, body: { ok: true, recipe: validation.normalized, menu: nextMenu } };
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('[api/recipes POST]', err);
+    res.status(500).json({ ok: false, errors: ['Failed to save new recipe.'] });
+  }
+});
+
+// MODULE 3: Supplier & Mapping CSV Import
+app.post('/api/suppliers/import-csv', async (req, res) => {
+  try {
+    const csvText = req.body?.csvText;
+    if (!csvText || typeof csvText !== 'string') {
+      res.status(400).json({ ok: false, errors: ['CSV text content is required.'] });
+      return;
+    }
+    const result = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const parsed = parseAndImportSupplierCsv(
+        csvText,
+        db.store.suppliers || [],
+        db.erp.supplierMappings || [],
+        db.store.inventory || []
+      );
+      if (!parsed.ok) {
+        return { status: 400, body: parsed };
+      }
+      const nextSuppliers = [...parsed.newSuppliers, ...(db.store.suppliers || [])];
+      const nextMappings = [...parsed.newMappings, ...(db.erp.supplierMappings || [])];
+      const nextStore = { ...db.store, suppliers: nextSuppliers };
+      const nextErp = { ...db.erp, supplierMappings: nextMappings };
+      await writeDbAtomic(nextStore, nextErp);
+      return {
+        status: 200,
+        body: { ...parsed, suppliers: nextSuppliers, supplierMappings: nextMappings },
+      };
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('[api/suppliers/import-csv POST]', err);
+    res.status(500).json({ ok: false, errors: ['Failed to process supplier CSV import.'] });
+  }
+});
+
+// MODULE 5: Material Creation (Single & CSV Import)
+app.post('/api/materials', async (req, res) => {
+  try {
+    const result = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const existing = Array.isArray(db.erp.materialEntries) ? db.erp.materialEntries : [];
+      const check = validateSingleMaterialEntry(req.body, existing);
+      if (!check.valid) {
+        return { status: 400, body: { ok: false, errors: check.errors } };
+      }
+      const nextEntries = [check.entry, ...existing];
+      const nextErp = { ...db.erp, materialEntries: nextEntries };
+      await writeDbAtomic(db.store, nextErp);
+      return { status: 201, body: { ok: true, entry: check.entry, materialEntries: nextEntries } };
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('[api/materials POST]', err);
+    res.status(500).json({ ok: false, errors: ['Failed to save material record.'] });
+  }
+});
+
+app.post('/api/materials/import-csv', async (req, res) => {
+  try {
+    const csvText = req.body?.csvText;
+    if (!csvText || typeof csvText !== 'string') {
+      res.status(400).json({ ok: false, errors: ['CSV text content is required.'] });
+      return;
+    }
+    const result = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const existing = Array.isArray(db.erp.materialEntries) ? db.erp.materialEntries : [];
+      const parsed = parseAndImportMaterialsCsv(csvText, existing);
+      if (!parsed.ok) {
+        return { status: 400, body: parsed };
+      }
+      const nextEntries = [...parsed.importedRows, ...existing];
+      const nextErp = { ...db.erp, materialEntries: nextEntries };
+      await writeDbAtomic(db.store, nextErp);
+      return { status: 200, body: { ...parsed, materialEntries: nextEntries } };
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('[api/materials/import-csv POST]', err);
+    res.status(500).json({ ok: false, errors: ['Failed to import materials CSV.'] });
+  }
+});
+
+// MODULE 6: Atomic FEFO / FIFO Batch Consumption + Automatic Supplier Depletion Notification
+app.post('/api/inventory/consume-batch', async (req, res) => {
+  try {
+    const result = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const hasEmail = Boolean(process.env.SMTP_HOST?.trim() && process.env.SMTP_USER?.trim());
+      const hasWhatsApp = Boolean(
+        process.env.WHATSAPP_CLOUD_TOKEN?.trim() && process.env.WHATSAPP_PHONE_ID?.trim()
+      );
+      const out = consumeInventoryBatches({
+        batches: db.erp.batches || [],
+        inventory: db.store.inventory || [],
+        suppliers: db.store.suppliers || [],
+        existingNotifications: db.erp.supplierNotifications || [],
+        processedTxIds: db.erp.processedBatchTxIds || [],
+        inventoryItemId: req.body?.inventoryItemId,
+        quantity: req.body?.quantity,
+        mode: req.body?.mode || db.erp.batchRotationConfig?.mode || 'FEFO',
+        overrideBatchId: req.body?.overrideBatchId || '',
+        overrideReason: req.body?.overrideReason || '',
+        allowExpiredException: Boolean(req.body?.allowExpiredException),
+        transactionId: req.body?.transactionId,
+        actorName: req.body?.actorName || db.store.adminUser?.name || 'Admin',
+        source: req.body?.source || 'Batch & Expiry Console',
+        integrationStatus: { emailLive: hasEmail, whatsappLive: hasWhatsApp },
+      });
+      if (!out.ok) {
+        return { status: out.duplicateTransaction ? 409 : 400, body: out };
+      }
+      const nextStore = { ...db.store, inventory: out.nextInventory };
+      const nextErp = {
+        ...db.erp,
+        batches: out.nextBatches,
+        batchConsumptionLogs: [...out.newLogs, ...(db.erp.batchConsumptionLogs || [])],
+        supplierNotifications: [...out.newNotifications, ...(db.erp.supplierNotifications || [])],
+        processedBatchTxIds: out.nextProcessedTxIds,
+      };
+      await writeDbAtomic(nextStore, nextErp);
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          transactionId: out.transactionId,
+          totalDeducted: out.totalDeducted,
+          batches: nextErp.batches,
+          inventory: nextStore.inventory,
+          newLogs: out.newLogs,
+          batchConsumptionLogs: nextErp.batchConsumptionLogs,
+          newNotifications: out.newNotifications,
+          supplierNotifications: nextErp.supplierNotifications,
+          processedBatchTxIds: nextErp.processedBatchTxIds,
+        },
+      };
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('[api/inventory/consume-batch POST]', err);
+    res.status(500).json({ ok: false, error: 'Failed to process batch stock consumption.' });
+  }
+});
+
+// MODULE 8 & 9: Create Linked Sales Invoice from Sales Order
+app.post('/api/sales-invoices', async (req, res) => {
+  try {
+    const result = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const orderId = req.body?.orderId;
+      const orderNumber = req.body?.orderNumber;
+      const order =
+        (db.store.orders || []).find(
+          (o) => (orderId && o.id === orderId) || (orderNumber && o.orderNumber === orderNumber)
+        ) || req.body?.order;
+
+      const created = createLinkedSalesInvoiceFromOrder(
+        order,
+        db.erp.salesInvoices || [],
+        db.erp.systemSettings?.taxRatePct ?? 16
+      );
+      if (!created.ok) {
+        return { status: created.duplicate ? 409 : 400, body: created };
+      }
+      const nextSalesInvoices = [created.invoice, ...(db.erp.salesInvoices || [])];
+      const nextErp = { ...db.erp, salesInvoices: nextSalesInvoices };
+      await writeDbAtomic(db.store, nextErp);
+      return {
+        status: 201,
+        body: { ok: true, invoice: created.invoice, salesInvoices: nextSalesInvoices },
+      };
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('[api/sales-invoices POST]', err);
+    res.status(500).json({ ok: false, error: 'Failed to create sales invoice.' });
+  }
+});
+
+// MODULE 7: Date-Range Item-Wise Sales Analysis
+app.get('/api/analytics/item-sales', async (req, res) => {
+  try {
+    const { startDate, endDate, menuItemId } = req.query;
+    const db = await readOrSeedDb();
+    const report = calculateItemWiseSalesAnalysis({
+      orders: db.store.orders || [],
+      menu: db.store.menu || [],
+      menuItemId: String(menuItemId || ''),
+      startDate: String(startDate || ''),
+      endDate: String(endDate || ''),
+    });
+    if (!report.ok) {
+      res.status(400).json(report);
+      return;
+    }
+    res.json(report);
+  } catch (err) {
+    console.error('[api/analytics/item-sales GET]', err);
+    res.status(500).json({ ok: false, error: 'Failed to compute item-wise sales analysis.' });
   }
 });
 

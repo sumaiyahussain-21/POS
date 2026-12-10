@@ -685,19 +685,37 @@ function AddItemModalContent({
   onAddInventory,
   onVoicePhrase
 }) {
-  const [tab, setTab] = useState("menu");
+  const [tab, setTab] = useState(prefill?.defaultTab === "stock" ? "stock" : "menu");
   const [dishName, setDishName] = useState(prefill?.itemName ?? "");
   const [dishCategory, setDishCategory] = useState("Signature Burgers");
   const [dishPrice, setDishPrice] = useState("790");
   const [dishDesc, setDishDesc] = useState("Freshly grilled BiteFlow special prepared to order.");
   const [recipeInvId, setRecipeInvId] = useState(inventory[0]?.id ?? "");
   const [recipeQty, setRecipeQty] = useState("0.15");
-  const [sku, setSku] = useState(`RM-${108 + inventory.length}`);
+
+  // Material Creation (SRS Page 12 exact fields)
+  const [sku, setSku] = useState(`RM-${String(inventory.length + 1).padStart(3, "0")}`);
   const [stockName, setStockName] = useState(prefill?.itemName ?? "");
   const [stockQty, setStockQty] = useState("25");
   const [stockUnit, setStockUnit] = useState("kg");
   const [reorderLevel, setReorderLevel] = useState("10");
+  const [leadDays, setLeadDays] = useState("2");
+  const [unitCostEstimate, setUnitCostEstimate] = useState("450");
+  const [procurementType, setProcurementType] = useState("Draft PO");
+  const [supplierSearch, setSupplierSearch] = useState("");
   const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? "");
+
+  const filteredSuppliers = suppliers.filter((s) => {
+    const q = supplierSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      (s.category || "").toLowerCase().includes(q) ||
+      (s.contactPerson || "").toLowerCase().includes(q)
+    );
+  });
+  const selectedSupplier = suppliers.find((s) => s.id === supplierId) || filteredSuppliers[0] || null;
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (tab === "menu") {
@@ -712,6 +730,7 @@ function AddItemModalContent({
       });
     } else {
       if (!stockName.trim()) return;
+      const isAutoPo = procurementType === "Automatic Purchase order to Supplier";
       onAddInventory({
         sku,
         name: stockName,
@@ -719,8 +738,10 @@ function AddItemModalContent({
         unit: stockUnit,
         reorderLevel: Number.parseFloat(reorderLevel) || 5,
         reorderQuantity: Math.max(10, (Number.parseFloat(reorderLevel) || 5) * 2),
-        supplierId,
-        unitCostEstimatePkr: 450
+        leadDays: Math.max(1, Number.parseInt(leadDays, 10) || 2),
+        procurementType,
+        supplierId: isAutoPo ? (selectedSupplier?.id || supplierId) : "",
+        unitCostEstimatePkr: Math.max(1, Number.parseFloat(unitCostEstimate) || 450)
       });
     }
     onClose();
@@ -728,41 +749,48 @@ function AddItemModalContent({
   return <div>
       <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-[#E7E0D5]">
         <div>
-          <h2 className="font-display text-lg font-bold text-[#1E1B18]">Add Menu Dish or Raw Stock</h2>
-          <p className="text-xs text-[#6B6359]">Instantly syncs new dishes to Website or new SKUs to Inventory</p>
+          <h2 className="font-display text-lg font-bold text-[#1E1B18]">
+            {tab === "stock" ? "Material Creation (Raw Stock Master)" : "Add Menu Dish or Raw Stock"}
+          </h2>
+          <p className="text-xs text-[#6B6359]">
+            {tab === "stock"
+              ? "Define Material Number, Description, Unit, Re-order point, Lead Days, and Procurement Type"
+              : "Instantly syncs new dishes to Website or new SKUs to Inventory"}
+          </p>
         </div>
         <button
-    type="button"
-    onClick={onClose}
-    aria-label="Close modal"
-    className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-[#EFE9DF] cursor-pointer"
-  >
+          type="button"
+          onClick={onClose}
+          aria-label="Close modal"
+          className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-[#EFE9DF] cursor-pointer"
+        >
           <X className="h-4 w-4" />
         </button>
       </div>
 
       <form onSubmit={handleSubmit} className="p-6 space-y-4">
         <EmbeddedVoiceBar
-    placeholder="Say e.g. 'Add Peri Peri Zinger' or 'Receive 20 kg chicken'"
-    samplePhrase="Add Peri Peri Zinger"
-    initialBanner={prefill?.summary}
-    onApplyPhrase={onVoicePhrase}
-  />
+          placeholder="Say e.g. 'Add Peri Peri Zinger' or 'Receive 20 kg chicken'"
+          samplePhrase="Add Peri Peri Zinger"
+          initialBanner={prefill?.summary}
+          onApplyPhrase={onVoicePhrase}
+        />
 
         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EFE9DF] p-1">
           <button
-    type="button"
-    onClick={() => setTab("menu")}
-    className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${tab === "menu" ? "bg-white text-[#1E1B18] shadow-xs" : "text-[#6B6359]"}`}
-  >
+            type="button"
+            onClick={() => setTab("menu")}
+            className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${tab === "menu" ? "bg-white text-[#1E1B18] shadow-xs" : "text-[#6B6359]"}`}
+          >
             Website Menu Item
           </button>
           <button
-    type="button"
-    onClick={() => setTab("stock")}
-    className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${tab === "stock" ? "bg-white text-[#1E1B18] shadow-xs" : "text-[#6B6359]"}`}
-  >
-            Kitchen Raw Material SKU
+            type="button"
+            data-testid="tab-material-creation"
+            onClick={() => setTab("stock")}
+            className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${tab === "stock" ? "bg-white text-[#1E1B18] shadow-xs" : "text-[#6B6359]"}`}
+          >
+            Material Creation (SKU)
           </button>
         </div>
 
@@ -772,14 +800,14 @@ function AddItemModalContent({
                 Menu Item Name
               </label>
               <input
-    id="new-dish-name"
-    required
-    type="text"
-    value={dishName}
-    onChange={(e) => setDishName(e.target.value)}
-    placeholder="e.g. Peri Peri Zinger Burger"
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
-  />
+                id="new-dish-name"
+                required
+                type="text"
+                value={dishName}
+                onChange={(e) => setDishName(e.target.value)}
+                placeholder="e.g. Peri Peri Zinger Burger"
+                className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -788,11 +816,11 @@ function AddItemModalContent({
                   Category
                 </label>
                 <select
-    id="new-dish-cat"
-    value={dishCategory}
-    onChange={(e) => setDishCategory(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
-  >
+                  id="new-dish-cat"
+                  value={dishCategory}
+                  onChange={(e) => setDishCategory(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
+                >
                   <option value="Everyday Value">Everyday Value</option>
                   <option value="Signature Burgers">Signature Burgers</option>
                   <option value="Crispy Box Deals">Crispy Box Deals</option>
@@ -805,13 +833,13 @@ function AddItemModalContent({
                   Price (PKR)
                 </label>
                 <input
-    id="new-dish-price"
-    type="number"
-    min="50"
-    value={dishPrice}
-    onChange={(e) => setDishPrice(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
-  />
+                  id="new-dish-price"
+                  type="number"
+                  min="50"
+                  value={dishPrice}
+                  onChange={(e) => setDishPrice(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
+                />
               </div>
             </div>
 
@@ -820,12 +848,12 @@ function AddItemModalContent({
                 Short Description
               </label>
               <input
-    id="new-dish-desc"
-    type="text"
-    value={dishDesc}
-    onChange={(e) => setDishDesc(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
-  />
+                id="new-dish-desc"
+                type="text"
+                value={dishDesc}
+                onChange={(e) => setDishDesc(e.target.value)}
+                className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -834,11 +862,11 @@ function AddItemModalContent({
                   Primary Recipe Ingredient
                 </label>
                 <select
-    id="new-dish-ing"
-    value={recipeInvId}
-    onChange={(e) => setRecipeInvId(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
-  >
+                  id="new-dish-ing"
+                  value={recipeInvId}
+                  onChange={(e) => setRecipeInvId(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
+                >
                   {inventory.map((i) => <option key={i.id} value={i.id}>
                       {i.name} ({i.unit})
                     </option>)}
@@ -849,114 +877,240 @@ function AddItemModalContent({
                   Qty Deducted / Order
                 </label>
                 <input
-    id="new-dish-ing-qty"
-    type="number"
-    step="0.01"
-    min="0.01"
-    value={recipeQty}
-    onChange={(e) => setRecipeQty(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
-  />
+                  id="new-dish-ing-qty"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={recipeQty}
+                  onChange={(e) => setRecipeQty(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
+                />
               </div>
             </div>
-          </div> : <div className="space-y-3">
+          </div> : <div className="space-y-3" data-testid="material-creation-form">
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label htmlFor="new-sku" className="block text-xs font-semibold text-[#3B3630] mb-1">
-                  SKU
+                  Material Number
                 </label>
                 <input
-    id="new-sku"
-    type="text"
-    value={sku}
-    onChange={(e) => setSku(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
-  />
+                  id="new-sku"
+                  required
+                  type="text"
+                  value={sku}
+                  onChange={(e) => setSku(e.target.value)}
+                  placeholder="RM-009"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono font-bold"
+                />
               </div>
               <div className="col-span-2">
                 <label htmlFor="new-stock-name" className="block text-xs font-semibold text-[#3B3630] mb-1">
-                  Raw Material Name
+                  Material Description
                 </label>
                 <input
-    id="new-stock-name"
-    required
-    type="text"
-    value={stockName}
-    onChange={(e) => setStockName(e.target.value)}
-    placeholder="e.g. Jalapeno Pickles"
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
-  />
+                  id="new-stock-name"
+                  required
+                  type="text"
+                  value={stockName}
+                  onChange={(e) => setStockName(e.target.value)}
+                  placeholder="e.g. Jalapeno Pickles (Sliced)"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label htmlFor="new-stock-qty" className="block text-xs font-semibold text-[#3B3630] mb-1">
-                  Opening Qty
-                </label>
-                <input
-    id="new-stock-qty"
-    type="number"
-    step="any"
-    value={stockQty}
-    onChange={(e) => setStockQty(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
-  />
-              </div>
-              <div>
                 <label htmlFor="new-stock-unit" className="block text-xs font-semibold text-[#3B3630] mb-1">
                   Unit
                 </label>
                 <select
-    id="new-stock-unit"
-    value={stockUnit}
-    onChange={(e) => setStockUnit(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
-  >
+                  id="new-stock-unit"
+                  value={stockUnit}
+                  onChange={(e) => setStockUnit(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
+                >
                   <option value="kg">kg</option>
+                  <option value="g">g</option>
+                  <option value="L">L</option>
+                  <option value="ml">ml</option>
                   <option value="pcs">pcs</option>
+                  <option value="slices">slices</option>
                   <option value="bottles">bottles</option>
                   <option value="cans">cans</option>
                 </select>
               </div>
               <div>
                 <label htmlFor="new-stock-reorder" className="block text-xs font-semibold text-[#3B3630] mb-1">
-                  Reorder Level
+                  Re-order point
                 </label>
                 <input
-    id="new-stock-reorder"
-    type="number"
-    step="any"
-    value={reorderLevel}
-    onChange={(e) => setReorderLevel(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
-  />
+                  id="new-stock-reorder"
+                  required
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={reorderLevel}
+                  onChange={(e) => setReorderLevel(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label htmlFor="new-stock-lead-days" className="block text-xs font-semibold text-[#3B3630] mb-1">
+                  Lead Days
+                </label>
+                <input
+                  id="new-stock-lead-days"
+                  required
+                  type="number"
+                  min="1"
+                  max="60"
+                  value={leadDays}
+                  onChange={(e) => setLeadDays(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
+                />
               </div>
             </div>
 
-            <div>
-              <label htmlFor="new-stock-sup" className="block text-xs font-semibold text-[#3B3630] mb-1">
-                Linked Supplier
-              </label>
-              <select
-    id="new-stock-sup"
-    value={supplierId}
-    onChange={(e) => setSupplierId(e.target.value)}
-    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm"
-  >
-                {suppliers.map((s) => <option key={s.id} value={s.id}>
-                    {s.name} ({s.category})
-                  </option>)}
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="new-stock-qty" className="block text-xs font-semibold text-[#3B3630] mb-1">
+                  Opening Stock
+                </label>
+                <input
+                  id="new-stock-qty"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={stockQty}
+                  onChange={(e) => setStockQty(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label htmlFor="new-stock-cost" className="block text-xs font-semibold text-[#3B3630] mb-1">
+                  Est. Unit Cost (PKR)
+                </label>
+                <input
+                  id="new-stock-cost"
+                  type="number"
+                  min="1"
+                  value={unitCostEstimate}
+                  onChange={(e) => setUnitCostEstimate(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-sm font-mono"
+                />
+              </div>
             </div>
+
+            {/* Procurement Type (SRS Page 12) */}
+            <div data-testid="procurement-type-group">
+              <label className="block text-xs font-semibold text-[#3B3630] mb-1.5">
+                Procurement Type
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  "Automatic Purchase order to Supplier",
+                  "Draft PO"
+                ].map((opt) => {
+                  const active = procurementType === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      data-testid={opt === "Draft PO" ? "proc-type-draft" : "proc-type-auto"}
+                      onClick={() => setProcurementType(opt)}
+                      className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition-all cursor-pointer ${
+                        active
+                          ? "bg-[#FEF9C3] border-[#F59E0B] text-[#1E1B18] shadow-xs"
+                          : "bg-white border-[#D8CFC2] text-[#574E42] hover:border-[#1E1B18]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={`h-3.5 w-3.5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                            active ? "border-[#B45309]" : "border-[#A69C8E]"
+                          }`}
+                        >
+                          {active && <span className="h-1.5 w-1.5 rounded-full bg-[#B45309]" />}
+                        </span>
+                        <span className="leading-snug">{opt}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Conditional Supplier Name with Search Option (ONLY when Automatic PO is selected) */}
+            {procurementType === "Automatic Purchase order to Supplier" && (
+              <div
+                data-testid="conditional-supplier-box"
+                className="rounded-xl border border-[#F59E0B]/50 bg-[#FEF9C3]/35 p-3 space-y-2"
+              >
+                <label htmlFor="material-supplier-search" className="block text-xs font-bold text-[#1E1B18]">
+                  Supplier Name (Search Saved Suppliers)
+                </label>
+                <input
+                  id="material-supplier-search"
+                  data-testid="material-supplier-search"
+                  type="text"
+                  value={supplierSearch}
+                  onChange={(e) => {
+                    setSupplierSearch(e.target.value);
+                    const q = e.target.value.trim().toLowerCase();
+                    const firstMatch = suppliers.find(
+                      (s) =>
+                        s.name.toLowerCase().includes(q) ||
+                        (s.category || "").toLowerCase().includes(q)
+                    );
+                    if (firstMatch) setSupplierId(firstMatch.id);
+                  }}
+                  placeholder="Search saved suppliers by name or category..."
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs text-[#1E1B18]"
+                />
+                <div className="max-h-28 overflow-y-auto rounded-lg border border-[#E7E0D5] bg-white divide-y divide-[#F3EEE6]">
+                  {filteredSuppliers.length === 0 ? (
+                    <p className="px-3 py-2 text-[11px] text-[#786F63]">
+                      No saved supplier matches "{supplierSearch}".
+                    </p>
+                  ) : (
+                    filteredSuppliers.map((s) => {
+                      const picked = (selectedSupplier?.id || supplierId) === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setSupplierId(s.id);
+                            setSupplierSearch(s.name);
+                          }}
+                          className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between cursor-pointer ${
+                            picked ? "bg-[#FEF9C3] font-bold text-[#1E1B18]" : "hover:bg-[#FAF6EC] text-[#574E42]"
+                          }`}
+                        >
+                          <span className="truncate">{s.name}</span>
+                          <span className="text-[10px] text-[#786F63] shrink-0 ml-2">{s.category}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                {selectedSupplier && (
+                  <p className="text-[11px] text-[#15803D] font-semibold">
+                    Selected Supplier: {selectedSupplier.name} ({selectedSupplier.leadTime})
+                  </p>
+                )}
+              </div>
+            )}
           </div>}
 
         <button
-    type="submit"
-    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F59E0B] py-3 text-sm font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer"
-  >
+          type="submit"
+          data-testid="submit-material-btn"
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F59E0B] py-3 text-sm font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer"
+        >
           <Plus className="h-4 w-4" />
-          <span>{tab === "menu" ? "Publish to Live Website Menu" : "Add SKU to Kitchen Inventory"}</span>
+          <span>{tab === "menu" ? "Publish to Live Website Menu" : "Save Material & Sync Auto-PO Rule"}</span>
         </button>
       </form>
     </div>;

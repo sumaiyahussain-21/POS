@@ -9,6 +9,7 @@ function MenuRecipesTab({
   inventory,
   erp,
   onOpenAddMenuModal,
+  onCreateNewRecipe,
   onUpdateRecipe,
   onUpdateMenuPrice,
   onDeleteMenuItem,
@@ -24,8 +25,117 @@ function MenuRecipesTab({
   const [subIngId, setSubIngId] = useState(inventory[0]?.id || "");
   const [subIngQty, setSubIngQty] = useState("2");
 
+  // Module 2: Add New Recipe Modal State
+  const [showNewRecipeModal, setShowNewRecipeModal] = useState(false);
+  const [recipeName, setRecipeName] = useState("");
+  const [recipeCategory, setRecipeCategory] = useState("Signature Burgers");
+  const [recipePrice, setRecipePrice] = useState("750");
+  const [recipePrepMins, setRecipePrepMins] = useState("10");
+  const [recipeDescription, setRecipeDescription] = useState("");
+  const [recipeComponents, setRecipeComponents] = useState(() => [
+    {
+      inventoryItemId: inventory[0]?.id || "",
+      quantity: "",
+      unit: inventory[0]?.unit || "kg"
+    }
+  ]);
+  const [recipeErrors, setRecipeErrors] = useState([]);
+  const [recipeSaving, setRecipeSaving] = useState(false);
+  const [recipeBanner, setRecipeBanner] = useState(null);
+
   const invById = new Map(inventory.map((i) => [i.id, i]));
   const subAssemblies = erp?.subAssemblies || [];
+
+  const openNewRecipeModal = () => {
+    setRecipeName("");
+    setRecipeCategory("Signature Burgers");
+    setRecipePrice("750");
+    setRecipePrepMins("10");
+    setRecipeDescription("");
+    setRecipeComponents([
+      {
+        inventoryItemId: inventory[0]?.id || "",
+        quantity: "",
+        unit: inventory[0]?.unit || "kg"
+      }
+    ]);
+    setRecipeErrors([]);
+    setShowNewRecipeModal(true);
+  };
+
+  const handleRecipeComponentChange = (idx, field, value) => {
+    setRecipeComponents((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        if (field === "inventoryItemId") {
+          const matched = invById.get(value);
+          return {
+            ...row,
+            inventoryItemId: value,
+            unit: matched?.unit || row.unit || ""
+          };
+        }
+        return { ...row, [field]: value };
+      })
+    );
+  };
+
+  const handleSubmitNewRecipe = async (e) => {
+    e.preventDefault();
+    const errs = [];
+    if (!recipeName.trim()) errs.push("Recipe Name is required.");
+    if (!recipePrice || Number(recipePrice) <= 0) errs.push("Selling Price must be greater than 0.");
+    if (recipeComponents.length === 0) errs.push("At least one recipe component is required.");
+
+    recipeComponents.forEach((row, idx) => {
+      if (!String(row.inventoryItemId || "").trim()) {
+        errs.push(`Component row ${idx + 1}: Component (*) is required.`);
+      }
+      if (!row.quantity || Number(row.quantity) <= 0) {
+        errs.push(`Component row ${idx + 1}: Quantity (*) must be greater than 0.`);
+      }
+      if (!String(row.unit || "").trim()) {
+        errs.push(`Component row ${idx + 1}: Unit of Measurement (*) is required.`);
+      }
+    });
+
+    if (errs.length > 0) {
+      setRecipeErrors(errs);
+      return;
+    }
+
+    setRecipeSaving(true);
+    setRecipeErrors([]);
+    try {
+      const payload = {
+        name: recipeName.trim(),
+        category: recipeCategory,
+        pricePkr: Number(recipePrice),
+        prepMins: Number(recipePrepMins) || 10,
+        description: recipeDescription.trim(),
+        components: recipeComponents.map((c) => ({
+          inventoryItemId: c.inventoryItemId,
+          component: invById.get(c.inventoryItemId)?.name || c.inventoryItemId,
+          quantity: Number(c.quantity),
+          unit: c.unit.trim()
+        }))
+      };
+      const res = onCreateNewRecipe
+        ? await onCreateNewRecipe(payload)
+        : { ok: false, errors: ["Recipe handler not connected."] };
+      if (res?.ok) {
+        setShowNewRecipeModal(false);
+        setRecipeBanner({
+          tone: "success",
+          text: `Recipe "${res.recipe?.name || payload.name}" saved with ${payload.components.length} BoM component(s).`
+        });
+      } else {
+        setRecipeErrors(res?.errors || ["Unable to save recipe."]);
+      }
+    } finally {
+      setRecipeSaving(false);
+    }
+  };
 
   const startEditing = (item) => {
     setEditingId(item.id);
@@ -74,14 +184,43 @@ function MenuRecipesTab({
           </button>
           <button
             type="button"
-            onClick={onOpenAddMenuModal}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1E1B18] transition-colors hover:bg-[#FDE047] whitespace-nowrap shrink-0 cursor-pointer"
+            data-testid="add-new-recipe-btn"
+            onClick={openNewRecipeModal}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#1E1B18] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#FDE047] transition-colors hover:bg-[#332E29] whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Add Menu Item</span>
+            <span>Add New Recipe</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAddMenuModal}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] px-3.5 py-2.5 text-xs font-bold text-[#1E1B18] transition-colors hover:bg-[#FDE047] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Quick Menu Item</span>
           </button>
         </div>
       </div>
+
+      {recipeBanner && (
+        <div
+          role="status"
+          data-testid="recipe-feedback-banner"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-3"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            {recipeBanner.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRecipeBanner(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Multi-Level Sub-Assemblies Panel */}
       <section className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-4">
@@ -421,6 +560,255 @@ function MenuRecipesTab({
           );
         })}
       </div>
+      {/* Module 2: Add New Recipe Modal */}
+      {showNewRecipeModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          data-testid="add-new-recipe-modal"
+        >
+          <div
+            className="fixed inset-0 bg-[#1E1B18]/45 backdrop-blur-[1px]"
+            onClick={() => setShowNewRecipeModal(false)}
+          />
+          <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-[#E7E0D5] p-5 sm:p-6 shadow-2xl animate-modal-in space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#EFE9DF] pb-3">
+              <div>
+                <h3 className="font-display text-lg font-bold text-[#1E1B18]">Add New Recipe &amp; BoM</h3>
+                <p className="text-xs text-[#6B6359]">
+                  Define a finished menu recipe and its bill of materials. Mandatory fields are marked with <span className="text-red-600 font-bold">*</span>.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Add New Recipe modal"
+                onClick={() => setShowNewRecipeModal(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#7A6F5D] hover:bg-[#FAF6EC] hover:text-[#1E1B18] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {recipeErrors.length > 0 && (
+              <div
+                data-testid="recipe-form-errors"
+                className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800 space-y-1"
+              >
+                {recipeErrors.map((err, i) => (
+                  <p key={i} className="font-semibold">
+                    • {err}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitNewRecipe} noValidate className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="new-recipe-name" className="block text-xs font-bold text-[#1E1B18] mb-1">
+                    Recipe Name <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="new-recipe-name"
+                    data-testid="recipe-name-input"
+                    type="text"
+                    value={recipeName}
+                    onChange={(e) => setRecipeName(e.target.value)}
+                    placeholder="e.g., Crispy Garlic Parmesan Burger"
+                    className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs focus:bg-white focus:border-[#D99116] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-recipe-category" className="block text-xs font-bold text-[#1E1B18] mb-1">
+                    Category
+                  </label>
+                  <select
+                    id="new-recipe-category"
+                    value={recipeCategory}
+                    onChange={(e) => setRecipeCategory(e.target.value)}
+                    className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs focus:bg-white focus:border-[#D99116] focus:outline-none"
+                  >
+                    <option value="Signature Burgers">Signature Burgers</option>
+                    <option value="Deals & Boxes">Deals &amp; Boxes</option>
+                    <option value="Loaded Fries">Loaded Fries</option>
+                    <option value="Chilled Drinks">Chilled Drinks</option>
+                    <option value="Sides & Specials">Sides &amp; Specials</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="new-recipe-price" className="block text-xs font-bold text-[#1E1B18] mb-1">
+                    Selling Price (PKR) <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="new-recipe-price"
+                    data-testid="recipe-price-input"
+                    type="number"
+                    min="1"
+                    value={recipePrice}
+                    onChange={(e) => setRecipePrice(e.target.value)}
+                    className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs font-mono focus:bg-white focus:border-[#D99116] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-recipe-prep" className="block text-xs font-bold text-[#1E1B18] mb-1">
+                    Prep Time (Minutes)
+                  </label>
+                  <input
+                    id="new-recipe-prep"
+                    type="number"
+                    min="1"
+                    value={recipePrepMins}
+                    onChange={(e) => setRecipePrepMins(e.target.value)}
+                    className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs font-mono focus:bg-white focus:border-[#D99116] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="new-recipe-desc" className="block text-xs font-bold text-[#1E1B18] mb-1">
+                  Description
+                </label>
+                <input
+                  id="new-recipe-desc"
+                  type="text"
+                  value={recipeDescription}
+                  onChange={(e) => setRecipeDescription(e.target.value)}
+                  placeholder="Short kitchen & storefront description"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs focus:bg-white focus:border-[#D99116] focus:outline-none"
+                />
+              </div>
+
+              {/* Mandatory Recipe BoM Components */}
+              <div className="rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#1E1B18]">
+                      Recipe Components (Mandatory)
+                    </h4>
+                    <p className="text-[11px] text-[#6B6359]">
+                      Component *, Quantity *, and Unit of Measurement * are compulsory for every row.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="add-recipe-component-row"
+                    onClick={() =>
+                      setRecipeComponents((prev) => [
+                        ...prev,
+                        { inventoryItemId: "", quantity: "", unit: "" }
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-[#D8CFC2] px-2.5 py-1 text-[11px] font-bold text-[#1E1B18] hover:border-[#1E1B18] cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Add Component
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-12 gap-2 text-[11px] font-bold text-[#574E42] px-0.5">
+                  <div className="col-span-5">
+                    Component <span className="text-red-600">*</span>
+                  </div>
+                  <div className="col-span-3">
+                    Quantity <span className="text-red-600">*</span>
+                  </div>
+                  <div className="col-span-3">
+                    Unit of Measurement <span className="text-red-600">*</span>
+                  </div>
+                  <div className="col-span-1" />
+                </div>
+
+                <div className="space-y-2">
+                  {recipeComponents.map((row, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <select
+                        aria-label={`Component row ${idx + 1}`}
+                        data-testid={`recipe-comp-select-${idx}`}
+                        value={row.inventoryItemId}
+                        onChange={(e) => handleRecipeComponentChange(idx, "inventoryItemId", e.target.value)}
+                        className="col-span-5 rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 text-xs text-[#1E1B18]"
+                      >
+                        <option value="">-- Select Component * --</option>
+                        {inventory.map((stock) => (
+                          <option key={stock.id} value={stock.id}>
+                            {stock.name} ({stock.sku})
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        aria-label={`Quantity row ${idx + 1}`}
+                        data-testid={`recipe-qty-input-${idx}`}
+                        type="number"
+                        step="any"
+                        min="0.001"
+                        placeholder="Qty *"
+                        value={row.quantity}
+                        onChange={(e) => handleRecipeComponentChange(idx, "quantity", e.target.value)}
+                        className="col-span-3 rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 text-xs font-mono"
+                      />
+
+                      <select
+                        aria-label={`Unit of Measurement row ${idx + 1}`}
+                        data-testid={`recipe-uom-select-${idx}`}
+                        value={row.unit}
+                        onChange={(e) => handleRecipeComponentChange(idx, "unit", e.target.value)}
+                        className="col-span-3 rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 text-xs"
+                      >
+                        <option value="">-- UoM * --</option>
+                        <option value="kg">kg</option>
+                        <option value="g">g</option>
+                        <option value="L">L</option>
+                        <option value="ml">ml</option>
+                        <option value="pcs">pcs</option>
+                        <option value="slices">slices</option>
+                        <option value="bottles">bottles</option>
+                        <option value="tbsp">tbsp</option>
+                        <option value="packs">packs</option>
+                      </select>
+
+                      <div className="col-span-1 flex justify-end">
+                        {recipeComponents.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRecipeComponents((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Remove component row"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#7A6F5D] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#EFE9DF]">
+                <button
+                  type="button"
+                  onClick={() => setShowNewRecipeModal(false)}
+                  className="rounded-xl border border-[#D8CFC2] bg-white px-4 py-2 text-xs font-bold text-[#574E42] hover:bg-[#FAF6EC] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={recipeSaving}
+                  data-testid="save-new-recipe-btn"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-5 py-2 text-xs font-bold text-[#FDE047] hover:bg-[#332E29] cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{recipeSaving ? "Saving..." : "Save Recipe"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

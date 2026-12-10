@@ -249,14 +249,14 @@ function ProcurementApTab({
                   {inventory.map((item) => {
     const meta = erp.planningMeta[item.id];
     const avgDaily = meta?.avgDailyConsumption ?? 5;
-    const leadDays = meta?.planningLeadTimeDays ?? 2;
-    const safety = meta?.safetyStock ?? Math.round(item.reorderLevel * 0.4);
+    const leadDays = meta?.planningLeadTimeDays ?? item.leadDays ?? 2;
+    const safetyBuffer = meta?.safetyBufferValue ?? 1.25;
     const reserved = meta?.reservedStock ?? 0;
     const blocked = meta?.blockedStock ?? 0;
     const incoming = getIncomingPoQty(item.id);
     const currentUnitRate = meta?.avgUnitCostPkr ?? item.unitCostEstimatePkr;
     const rateStep = getSmartPriceStep(currentUnitRate);
-    const rop = calculateReorderPoint(avgDaily, leadDays, safety);
+    const rop = calculateReorderPoint(avgDaily, leadDays, safetyBuffer);
     const pos = calculateStockPosition({
       onHand: item.currentStock,
       reserved,
