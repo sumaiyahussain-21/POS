@@ -1,8 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  Download,
   Link2,
   MessageCircle,
   Phone,
@@ -35,6 +34,8 @@ function SuppliersHubTab({
   suppliers,
   inventory,
   erp,
+  focusedSupplierId = null,
+  onClearFocusedSupplier,
   onOpenAddSupplier,
   onImportSuppliersCsv,
   onDeleteSupplier,
@@ -51,6 +52,17 @@ function SuppliersHubTab({
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvFeedback, setCsvFeedback] = useState(null);
 
+  useEffect(() => {
+    if (!focusedSupplierId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="supplier-card-${focusedSupplierId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [focusedSupplierId]);
+
   const mappings = erp?.supplierMappings || [];
   const supById = new Map(suppliers.map((s) => [s.id, s]));
   const invById = new Map(inventory.map((i) => [i.id, i]));
@@ -65,23 +77,6 @@ function SuppliersHubTab({
       items: suppliers.filter((s) => (s.category || "General Supplies") === category)
     }))
     .filter((g) => g.items.length > 0);
-
-  const handleDownloadSupplierCsvTemplate = () => {
-    const sample = [
-      "Supplier Name,Category,Contact Person,Phone,Email,Lead Time Days,Material,Contracted Price,MOQ",
-      "Lahore Prime Spices,Spices & Seasonings,Bilal Tariq,+92 300 5566778,sales@primespices.pk,2,Seasoned Flour / Maida,170,25",
-      "Indus Packaging Works,Packaging,Sanaullah Khan,+92 321 8877665,orders@induspack.pk,1,Brioche Burger Buns,52,120"
-    ].join("\n");
-    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "biteflow-suppliers-template.csv";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
 
   const handleCsvUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -164,14 +159,6 @@ function SuppliersHubTab({
           />
           <button
             type="button"
-            onClick={handleDownloadSupplierCsvTemplate}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 text-xs font-bold text-[#4B4338] hover:bg-[#FAF6EC] cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>CSV Template</span>
-          </button>
-          <button
-            type="button"
             disabled={csvBusy}
             data-testid="supplier-import-csv-btn"
             onClick={() => fileInputRef.current?.click()}
@@ -190,6 +177,29 @@ function SuppliersHubTab({
           </button>
         </div>
       </div>
+
+      {focusedSupplierId && supById.has(focusedSupplierId) && (
+        <div
+          role="status"
+          data-testid="focused-supplier-banner"
+          className="rounded-2xl border border-[#F59E0B] bg-[#FEF9C3] px-4 py-3 text-xs text-[#1E1B18] flex flex-wrap items-center justify-between gap-2 shadow-xs"
+        >
+          <span className="font-semibold">
+            Opened directly from Order Stock Deduction Alert:{" "}
+            <strong className="font-extrabold">{supById.get(focusedSupplierId)?.name}</strong>{" "}
+            ({supById.get(focusedSupplierId)?.phoneNumber}) — highlighted below for immediate restock call or WhatsApp order.
+          </span>
+          {onClearFocusedSupplier && (
+            <button
+              type="button"
+              onClick={onClearFocusedSupplier}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#1E1B18] px-2.5 py-1 text-[11px] font-bold text-[#FDE047] cursor-pointer"
+            >
+              Clear Highlight
+            </button>
+          )}
+        </div>
+      )}
 
       {csvFeedback && (
         <div
@@ -402,13 +412,24 @@ function SuppliersHubTab({
                   const lowItems = linkedInventory.filter((i) => isLowStock(i));
                   const callHref = buildTelHref(supplier.phoneNumber);
                   const waHref = buildSupplierBundleWhatsAppUrl(supplier, linkedInventory);
+                  const isFocused = Boolean(focusedSupplierId && focusedSupplierId === supplier.id);
                   return (
                     <article
                       key={supplier.id}
                       data-testid={`supplier-card-${supplier.id}`}
-                      className="rounded-2xl bg-white border border-[#E7E0D5] p-5 flex flex-col justify-between gap-4"
+                      data-focused={isFocused ? "true" : "false"}
+                      className={`rounded-2xl bg-white border p-5 flex flex-col justify-between gap-4 transition-all ${
+                        isFocused
+                          ? "border-[#D97706] ring-2 ring-[#F59E0B] bg-[#FFFDF5] shadow-md"
+                          : "border-[#E7E0D5]"
+                      }`}
                     >
                       <div>
+                        {isFocused && (
+                          <div className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-[#1E1B18] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#FDE047]">
+                            Selected Supplier — Contact for Restock
+                          </div>
+                        )}
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <h3 className="font-display text-base font-bold text-[#1E1B18]">

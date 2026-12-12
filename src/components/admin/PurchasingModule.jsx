@@ -1,12 +1,15 @@
 import { useState } from "react";
 import {
   CheckCircle2,
+  CreditCard,
+  Eye,
   Mail,
   MessageCircle,
   Minus,
   PackageCheck,
   Plus,
   Printer,
+  Receipt,
   Settings2,
   Sparkles,
   Trash2,
@@ -18,6 +21,7 @@ import {
   calculateReorderPoint
 } from "../../utils/erpLogic";
 import { evaluateAutoPoTriggers } from "../../utils/erpExtensions";
+import { SupplierInvoiceFromPoModal } from "./SupplierInvoiceFromPoModal";
 
 function PurchasingModule({
   screen, // 'purchase-orders' | 'grn-receiving' | 'auto-po-rules'
@@ -33,7 +37,10 @@ function PurchasingModule({
   onReceivePoGrn,
   onSaveGrnDocument,
   onUpdateAutoPoConfig,
-  onRunAutoPoScan
+  onRunAutoPoScan,
+  onCreateInvoice,
+  onRecordSupplierPayment,
+  onNavigateToSupplierBills
 }) {
   // ---- Screen 21: Clean Purchase Order (Single 5-Column Main Table) State ----
   const defaultDeliveryDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
@@ -58,6 +65,7 @@ function PurchasingModule({
   });
   const [pdfPreviewPo, setPdfPreviewPo] = useState(null);
   const [confirmDeletePoId, setConfirmDeletePoId] = useState(null);
+  const [invoiceModalState, setInvoiceModalState] = useState(null); // { po, existingInvoice, initialMode }
 
   // ---- Screen 22: GRN State (SRS Page 13 — Manual GR entry vs Purchase Order entry) ----
   const [grnType, setGrnType] = useState("Purchase Order entry");
@@ -94,6 +102,14 @@ function PurchasingModule({
   // ==================== SCREEN 21: CLEAN PURCHASE ORDER (5-COLUMN SINGLE TABLE — NO TAX/DISCOUNT) ====================
   if (screen === "purchase-orders") {
     const allPos = erp?.purchaseOrders || [];
+    const allInvoices = erp?.invoices || [];
+    const getLinkedInvoicesForPo = (po) =>
+      allInvoices.filter(
+        (inv) =>
+          inv.poId === po.id ||
+          inv.linkedPoNumber === po.poNumber ||
+          inv.poNumber === po.poNumber
+      );
     const activeSavedPo = selectedPoView !== "new" ? allPos.find((p) => p.id === selectedPoView) || null : null;
     const isNewMode = !activeSavedPo;
     const uomOptions = ["kg", "litre", "L", "pcs", "pieces", "slices", "cans", "boxes", "cartons", "g", "ml"];
@@ -389,6 +405,21 @@ function PurchasingModule({
                   )}
                   <button
                     type="button"
+                    data-testid="active-po-add-invoice-btn"
+                    onClick={() =>
+                      setInvoiceModalState({
+                        po: activeSavedPo,
+                        existingInvoice: null,
+                        initialMode: "create"
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#F59E0B] hover:bg-[#FDE047] px-2.5 py-1.5 text-[11px] font-bold text-[#1E1B18] cursor-pointer shadow-xs"
+                  >
+                    <Receipt className="h-3.5 w-3.5" />
+                    + Add Supplier Bill / Invoice
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setPdfPreviewPo(activeSavedPo)}
                     title="Print / PDF Preview"
                     className="inline-flex items-center gap-1 rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5 text-[11px] font-bold hover:border-[#1E1B18] cursor-pointer"
@@ -561,6 +592,188 @@ function PurchasingModule({
             </div>
           )}
         </form>
+
+        {/* Saved Purchase Orders List — Direct "+ Add Supplier Bill / Invoice" & "Pay Now" Action on Every Row */}
+        <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-[#FAF6EC] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#1E1B18] flex items-center gap-1.5">
+                <Receipt className="h-4 w-4 text-[#B45309]" />
+                Purchase Orders &amp; Supplier Billing ({allPos.length})
+              </h2>
+              <p className="text-[11px] text-[#6B6359]">
+                Click <strong>+ Add Supplier Bill / Invoice</strong> on any PO row to auto-fill items &amp; supplier, enter vendor discounts/taxes, and process payment right away.
+              </p>
+            </div>
+            {onNavigateToSupplierBills && (
+              <button
+                type="button"
+                onClick={onNavigateToSupplierBills}
+                className="rounded-xl border border-[#D8CFC2] bg-white hover:border-[#1E1B18] px-3 py-1.5 text-[11px] font-bold text-[#1E1B18] cursor-pointer"
+              >
+                Open Supplier Bills &amp; AP ({allInvoices.length})
+              </button>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs" data-testid="po-list-table">
+              <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
+                <tr>
+                  <th className="px-4 py-3">PO # / Delivery</th>
+                  <th className="px-4 py-3">Supplier &amp; Materials</th>
+                  <th className="px-4 py-3 text-right">PO Total</th>
+                  <th className="px-4 py-3">Status &amp; Supplier Bill</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F3EEE6]">
+                {allPos.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-8 text-center text-xs text-[#786F63]">
+                      No saved Purchase Orders yet. Create a PO above to start ordering and billing.
+                    </td>
+                  </tr>
+                ) : (
+                  allPos.map((po) => {
+                    const linkedBills = getLinkedInvoicesForPo(po);
+                    const unpaidBill = linkedBills.find(
+                      (b) => Math.max(0, (b.totalPayablePkr || 0) - (b.paidAmountPkr || 0)) > 0
+                    );
+                    const latestBill = unpaidBill || linkedBills[0] || null;
+                    const unpaidBalance = unpaidBill
+                      ? Math.max(0, (unpaidBill.totalPayablePkr || 0) - (unpaidBill.paidAmountPkr || 0))
+                      : 0;
+                    const itemSummary =
+                      Array.isArray(po.items) && po.items.length > 1
+                        ? `${po.items[0].materialName} +${po.items.length - 1} more`
+                        : `${po.materialName} (${po.orderedQuantity} ${po.unit})`;
+
+                    return (
+                      <tr
+                        key={po.id}
+                        data-testid={`po-list-row-${po.poNumber}`}
+                        className={`hover:bg-[#FAF6EC]/50 transition-colors ${
+                          selectedPoView === po.id ? "bg-[#FEF9C3]/25" : ""
+                        }`}
+                      >
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <p className="font-mono font-extrabold text-[#1E1B18]">{po.poNumber}</p>
+                          <p className="text-[11px] font-mono text-[#786F63]">Due {po.expectedDeliveryDate}</p>
+                        </td>
+                        <td className="px-4 py-3 max-w-[260px]">
+                          <p className="font-bold text-[#1E1B18] truncate" title={po.supplierName}>
+                            {po.supplierName}
+                          </p>
+                          <p className="text-[11px] text-[#574E42] truncate" title={itemSummary}>
+                            {itemSummary}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-[#1E1B18] whitespace-nowrap">
+                          {formatPKR(po.totalPkr)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+                                po.status === "Fully Received"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : po.status === "Draft"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-blue-100 text-blue-800"
+                              }`}
+                            >
+                              {po.status}
+                            </span>
+                            {latestBill ? (
+                              <span
+                                className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+                                  unpaidBalance <= 0
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {latestBill.invoiceNumber} ·{" "}
+                                {unpaidBalance <= 0 ? "Paid" : `Due ${formatPKR(unpaidBalance)}`}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-[#786F63]">No supplier bill yet</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              data-testid={`po-row-add-invoice-${po.poNumber}`}
+                              onClick={() =>
+                                setInvoiceModalState({
+                                  po,
+                                  existingInvoice: null,
+                                  initialMode: "create"
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#1E1B18] hover:bg-[#332E29] px-2.5 py-1.5 text-[11px] font-bold text-[#FDE047] cursor-pointer transition-colors"
+                            >
+                              <Receipt className="h-3 w-3" />
+                              + Add Supplier Bill / Invoice
+                            </button>
+                            {unpaidBill && (
+                              <button
+                                type="button"
+                                data-testid={`po-row-pay-now-${po.poNumber}`}
+                                onClick={() =>
+                                  setInvoiceModalState({
+                                    po,
+                                    existingInvoice: unpaidBill,
+                                    initialMode: "pay"
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] hover:bg-[#166534] px-2.5 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                              >
+                                <CreditCard className="h-3 w-3" />
+                                Pay Now
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPoView(po.id)}
+                              title="View PO details"
+                              className="rounded-lg border border-[#D8CFC2] bg-white hover:border-[#1E1B18] p-1.5 text-[#574E42] cursor-pointer"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPdfPreviewPo(po)}
+                              title="PDF Preview"
+                              className="rounded-lg border border-[#D8CFC2] bg-white hover:border-[#1E1B18] p-1.5 text-[#574E42] cursor-pointer"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Auto-Filled Supplier Invoice & Immediate Payment Popup */}
+        {invoiceModalState && (
+          <SupplierInvoiceFromPoModal
+            po={invoiceModalState.po}
+            existingInvoice={invoiceModalState.existingInvoice}
+            initialMode={invoiceModalState.initialMode}
+            onClose={() => setInvoiceModalState(null)}
+            onCreateInvoice={onCreateInvoice}
+            onRecordSupplierPayment={onRecordSupplierPayment}
+            onOpenSupplierBills={onNavigateToSupplierBills}
+          />
+        )}
 
         {/* Printable PO PDF Preview Modal (Clean 5-Column Format) */}
         {pdfPreviewPo && (

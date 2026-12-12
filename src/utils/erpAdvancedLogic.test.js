@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createInitialState } from "../data/seedData.js";
 import { INITIAL_ERP_STATE } from "../data/erpSeedData.js";
 import {
+  buildOrderDeductionPopupPayload,
   calculateItemWiseSalesAnalysis,
   consumeInventoryBatches,
   createLinkedSalesInvoiceFromOrder,
@@ -13,6 +14,7 @@ import {
   validateSingleMaterialEntry
 } from "./erpAdvancedLogic.js";
 import { buildSalesInvoicePdfBytes } from "./invoicePdf.js";
+import { buildStyledExcelBytes, buildStyledExcelWorkbook } from "./excelExport.js";
 
 test("Module 2: validateNewRecipePayload requires Component, Quantity, and Unit of Measurement", () => {
   const state = createInitialState();
@@ -252,3 +254,91 @@ test("Module 4, 8 & 9: createLinkedSalesInvoiceFromOrder prevents duplicates and
   assert.ok(pdfText.includes("Double Crunch Tower"));
   assert.ok(pdfText.includes("%%EOF"));
 });
+
+test("Module 13: buildOrderDeductionPopupPayload reports deducted amounts, low backup (<=10 burgers), and per-material suppliers", () => {
+  const state = createInitialState();
+  const erp = structuredClone(INITIAL_ERP_STATE);
+  const order = state.orders.find((o) => o.orderNumber === "ORD-2045");
+
+  // Simulate Brioche Burger Buns dropping to 10 pcs backup after delivery
+  const adjustedInventory = state.inventory.map((i) =>
+    i.id === "inv-buns" ? { ...i, currentStock: 10 } : i
+  );
+
+  const report = buildOrderDeductionPopupPayload({
+    order,
+    deductedItems: [
+      { id: "inv-chicken", name: "Chicken Fillets", amount: 0.36, unit: "kg", newStock: 3.14 },
+      { id: "inv-buns", name: "Brioche Burger Buns", amount: 2, unit: "pcs", newStock: 10 }
+    ],
+    inventory: adjustedInventory,
+    suppliers: state.suppliers,
+    menu: state.menu,
+    supplierMappings: erp.supplierMappings
+  });
+
+  assert.equal(report.orderNumber, "ORD-2045");
+  assert.equal(report.totalDeductedMaterials, 2);
+  assert.ok(report.lowBackupCount >= 1);
+
+  const bunsRow = report.materials.find((m) => m.inventoryItemId === "inv-buns");
+  assert.ok(bunsRow);
+  assert.equal(bunsRow.deductedAmount, 2);
+  assert.equal(bunsRow.remainingStock, 10);
+  assert.equal(bunsRow.isLowBackup, true);
+  assert.equal(bunsRow.estimatedServingsLeft, 10);
+  assert.equal(bunsRow.supplier.name, "Lahore Artisan Bakehouse");
+  assert.ok(bunsRow.supplier.phoneNumber.includes("+92"));
+
+  const chickenRow = report.materials.find((m) => m.inventoryItemId === "inv-chicken");
+  assert.ok(chickenRow);
+  assert.equal(chickenRow.supplier.name, "Punjab Fresh Poultry Co.");
+  assert.notEqual(chickenRow.supplier.id, bunsRow.supplier.id);
+});
+
+test("Excel Export: buildStyledExcelWorkbook produces prominent highlighted headers distinct from listing content", () => {
+  const { worksheet } = buildStyledExcelWorkbook({
+    sheetName: "All Sales Orders",
+    reportTitle: "BiteFlow Burgers — All Sales Orders",
+    headers: ["Order #", "Customer", "Status", "Total (PKR)"],
+    rows: [
+      ["ORD-2045", "Zainab Tariq", "Delivered", 1380],
+      ["ORD-2044", "Usman Farooq", "Delivered", 1740]
+    ],
+    numericColumnIndices: [3]
+  });
+
+  // Row 1 merged title banner
+  assert.equal(worksheet["!merges"].length, 1);
+  assert.equal(worksheet["A1"].s.fill.fgColor.rgb, "B45309");
+
+  // Row 2 highlighted dark charcoal header with bold gold uppercase text
+  assert.equal(worksheet["A2"].v, "ORDER #");
+  assert.equal(worksheet["A2"].s.fill.fgColor.rgb, "1E1B18");
+  assert.equal(worksheet["A2"].s.font.bold, true);
+  assert.equal(worksheet["A2"].s.font.color.rgb, "FDE047");
+  assert.equal(worksheet["D2"].s.alignment.horizontal, "right");
+
+  // Row 3+ distinct listing rows with alternating fills
+  assert.equal(worksheet["A3"].s.fill.fgColor.rgb, "FFFFFF");
+  assert.equal(worksheet["A3"].s.font.bold, false);
+  assert.equal(worksheet["A4"].s.fill.fgColor.rgb, "FAF6EC");
+  assert.notEqual(worksheet["A2"].s.fill.fgColor.rgb, worksheet["A3"].s.fill.fgColor.rgb);
+
+  // AutoFilter & column widths configured
+  assert.equal(worksheet["!autofilter"].ref, "A2:D4");
+  assert.equal(worksheet["!cols"].length, 4);
+
+  // Valid .xlsx ZIP magic header ("PK")
+  const bytes = buildStyledExcelBytes({
+    sheetName: "Sales",
+    reportTitle: "Sales Report",
+    headers: ["Order #", "Total"],
+    rows: [["ORD-2045", 1380]],
+    numericColumnIndices: [1]
+  });
+  assert.ok(bytes.length > 500);
+  assert.equal(bytes[0], 0x50); // 'P'
+  assert.equal(bytes[1], 0x4b); // 'K'
+});
+

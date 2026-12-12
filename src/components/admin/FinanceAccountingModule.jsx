@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { formatPKR } from "../../utils/storeLogic";
 import { calculateProductCosting, calculateSupplierInvoiceTotals } from "../../utils/erpLogic";
+import { downloadStyledExcelSheet } from "../../utils/excelExport";
 
 const EXPENSE_CATEGORIES = [
   "Rent",
@@ -393,6 +394,7 @@ function FinanceAccountingModule({
               if (amt <= 0) return;
               onRecordSupplierPayment({
                 invoiceId: payingInvoice.id,
+                invoiceSnapshot: payingInvoice,
                 amountPkr: amt,
                 method: payMethod,
                 account: payMethod === "Cash" ? "Cash Drawer" : payAccount,
@@ -535,13 +537,20 @@ function FinanceAccountingModule({
                     <tr key={inv.id} className="hover:bg-[#FAF6EC]/50">
                       <td className="px-4 py-3 font-mono font-bold text-[#1E1B18] whitespace-nowrap">
                         {inv.invoiceNumber}
-                        <span className="block text-[10px] text-[#786F63]">{inv.linkedPoNumber}</span>
+                        <span className="block text-[10px] text-[#786F63]">
+                          {inv.linkedPoNumber || inv.poNumber}
+                        </span>
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-bold text-[#1E1B18]">{inv.supplierName}</p>
                         <p className="text-[11px] text-[#6B6359]">
                           {inv.materialName} · Due {inv.dueDate}
                         </p>
+                        {(inv.specialScheme || inv.notes) && (
+                          <p className="text-[10px] text-[#92400E] font-medium mt-0.5">
+                            Scheme/Note: {inv.specialScheme || inv.notes}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono whitespace-nowrap">
                         {formatPKR(inv.subtotalPkr ?? inv.totalPayablePkr)}
@@ -958,21 +967,31 @@ function FinanceAccountingModule({
     );
   });
 
-  const handleExportGlCsv = () => {
-    const header = "EntryNumber,Date,Reference,Description,DebitAccount,CreditAccount,AmountPKR\n";
-    const rows = glEntries
-      .map(
-        (j) =>
-          `"${j.entryNumber}","${j.date}","${j.reference}","${j.description}","${j.debitAccount}","${j.creditAccount}",${j.amountPkr}`
-      )
-      .join("\n");
-    const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "biteflow-general-ledger.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleExportGlExcel = () => {
+    downloadStyledExcelSheet({
+      filename: "biteflow-general-ledger.xlsx",
+      sheetName: "General Ledger",
+      reportTitle: "BiteFlow Burgers — Automated General Ledger (Double-Entry)",
+      headers: [
+        "Entry #",
+        "Date",
+        "Reference",
+        "Description",
+        "Debit Account",
+        "Credit Account",
+        "Amount (PKR)"
+      ],
+      rows: glEntries.map((j) => [
+        j.entryNumber,
+        j.date,
+        j.reference,
+        j.description,
+        j.debitAccount,
+        j.creditAccount,
+        Number(j.amountPkr) || 0
+      ]),
+      numericColumnIndices: [6]
+    });
   };
 
   const handleSampleCsvImport = () => {
@@ -1010,11 +1029,12 @@ function FinanceAccountingModule({
           </button>
           <button
             type="button"
-            onClick={handleExportGlCsv}
+            data-testid="export-gl-excel-btn"
+            onClick={handleExportGlExcel}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-3.5 py-2 text-xs font-bold text-[#FDE047] cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            Export GL CSV
+            Export GL Excel (.xlsx)
           </button>
         </div>
       </div>
