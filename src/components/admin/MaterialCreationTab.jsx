@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  Download,
   FileSpreadsheet,
   PackagePlus,
   Plus,
@@ -12,6 +11,7 @@ import {
   X
 } from "lucide-react";
 import { formatPKR } from "../../utils/storeLogic";
+import { downloadStyledExcelSheet } from "../../utils/excelExport";
 
 function MaterialCreationTab({
   materialEntries = [],
@@ -56,22 +56,29 @@ function MaterialCreationTab({
     );
   }, [filteredEntries]);
 
-  const handleDownloadSampleCsv = () => {
-    const sample = [
-      "Material,Quantity,Delivery Date,Net Price,Unit,Supplier",
-      "Crispy Chicken Tender Strips,30,2026-12-14,26400,kg,Punjab Fresh Poultry Co.",
-      "Jalapeno Pepper Slices,15,2026-12-15,5400,kg,FreshFarms Agro Cold Chain",
-      "Artisan Sesame Burger Buns,140,2026-12-14,7700,pcs,Lahore Artisan Bakehouse"
-    ].join("\n");
-    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "biteflow-materials-template.csv";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const handleExportMaterialsExcel = () => {
+    downloadStyledExcelSheet({
+      filename: "biteflow-materials.xlsx",
+      sheetName: "Materials Register",
+      reportTitle: "BiteFlow Burgers — Material Creation & Net Pricing Register",
+      headers: [
+        "Material",
+        "Quantity",
+        "Unit",
+        "Delivery Date",
+        "Net Price (PKR)",
+        "Supplier / Source"
+      ],
+      rows: filteredEntries.map((entry) => [
+        entry.material,
+        Number(entry.quantity) || 0,
+        entry.unit || "kg",
+        entry.deliveryDate || "",
+        Number(entry.netPricePkr) || 0,
+        entry.supplierName || "Direct"
+      ]),
+      numericColumnIndices: [1, 4]
+    });
   };
 
   const handleCsvFileSelected = async (e) => {
@@ -183,11 +190,12 @@ function MaterialCreationTab({
           />
           <button
             type="button"
-            onClick={handleDownloadSampleCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-bold text-[#4B4338] hover:bg-[#FAF6EC] cursor-pointer"
+            data-testid="material-export-excel-btn"
+            onClick={handleExportMaterialsExcel}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-bold text-[#1E1B18] hover:bg-[#FAF6EC] cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>CSV Template</span>
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
+            <span>Export Excel (.xlsx)</span>
           </button>
           <button
             type="button"

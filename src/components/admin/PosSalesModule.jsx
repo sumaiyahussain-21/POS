@@ -20,7 +20,8 @@ import {
   Lock,
   Receipt,
   X,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Boxes
 } from "lucide-react";
 import { formatPKR, getMenuItemAvailability } from "../../utils/storeLogic";
 import {
@@ -31,6 +32,7 @@ import {
   validateSplitPayment
 } from "../../utils/erpExtensions";
 import { downloadSalesInvoicePdf } from "../../utils/invoicePdf";
+import { downloadStyledExcelSheet } from "../../utils/excelExport";
 
 const POS_CATEGORIES = [
   "All",
@@ -56,6 +58,7 @@ function PosSalesModule({
   onDeleteOrder,
   onRecordInvoicePayment,
   onCreateSalesInvoiceFromOrder,
+  onInspectOrderDeduction,
   onNavigateToInvoices,
   onCloseShiftZReport,
   onOpenNewShift
@@ -739,21 +742,37 @@ function PosSalesModule({
     const safePage = Math.min(ledgerPage, totalPages);
     const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-    const exportCsv = () => {
-      const header = "OrderNumber,Token,Date,Customer,Channel,Fulfillment,Status,Payment,TotalPKR\n";
-      const rows = filtered
-        .map(
-          (o) =>
-            `"${o.orderNumber}","${o.tokenNumber || ""}","${o.createdAt}","${o.customerName}","${o.source}","${o.fulfillmentType}","${o.status}","${o.paymentMethod || "Cash"}",${o.totalPkr}`
-        )
-        .join("\n");
-      const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "biteflow-sales-orders.csv";
-      a.click();
-      URL.revokeObjectURL(url);
+    const exportExcel = () => {
+      downloadStyledExcelSheet({
+        filename: "biteflow-sales-orders.xlsx",
+        sheetName: "All Sales Orders",
+        reportTitle: "BiteFlow Burgers — All Sales Orders Ledger",
+        headers: [
+          "Order #",
+          "Token",
+          "Date",
+          "Customer",
+          "Channel",
+          "Fulfillment",
+          "Items Ordered",
+          "Payment",
+          "Status",
+          "Total (PKR)"
+        ],
+        rows: filtered.map((o) => [
+          o.orderNumber,
+          o.tokenNumber || "-",
+          String(o.createdAt || "").slice(0, 16).replace("T", " "),
+          o.customerName,
+          o.source,
+          o.fulfillmentType,
+          (o.items || []).map((it) => `${it.quantity}x ${it.name}`).join(", "),
+          o.paymentMethod || "Cash",
+          o.status,
+          Number(o.totalPkr) || 0
+        ]),
+        numericColumnIndices: [9]
+      });
     };
 
     const invoiceByOrderKey = new Map();
@@ -878,11 +897,12 @@ function PosSalesModule({
           </div>
           <button
             type="button"
-            onClick={exportCsv}
+            data-testid="export-sales-excel-btn"
+            onClick={exportExcel}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-3.5 py-2 text-xs font-bold text-[#FDE047] hover:bg-[#332E29] cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            Export CSV
+            Export Excel (.xlsx)
           </button>
         </div>
 
@@ -955,7 +975,31 @@ function PosSalesModule({
                         {formatPKR(o.totalPkr)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          {o.status !== "Delivered" && o.status !== "Cancelled" && (
+                            <button
+                              type="button"
+                              data-testid={`deliver-order-btn-${o.orderNumber}`}
+                              onClick={() => onChangeOrderStatus(o.id, "Delivered")}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/60 px-2.5 py-1 text-[11px] font-bold text-[#92400E] hover:bg-[#FDE047] whitespace-nowrap cursor-pointer"
+                              title="Mark Delivered & check deducted inventory backup"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>Deliver</span>
+                            </button>
+                          )}
+                          {o.status === "Delivered" && onInspectOrderDeduction && (
+                            <button
+                              type="button"
+                              data-testid={`stock-impact-btn-${o.orderNumber}`}
+                              onClick={() => onInspectOrderDeduction(o)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-1 text-[11px] font-bold text-[#92400E] hover:bg-amber-100 whitespace-nowrap cursor-pointer"
+                              title="View deducted raw materials, remaining backup stock & supplier contacts"
+                            >
+                              <Boxes className="h-3 w-3" />
+                              <span>Stock Alert</span>
+                            </button>
+                          )}
                           {o.status !== "Cancelled" &&
                             (linkedInvoice ? (
                               <button

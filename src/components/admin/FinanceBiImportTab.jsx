@@ -12,21 +12,11 @@ import {
 } from "lucide-react";
 import { computeFinancialPnl, parseAndValidateCsv } from "../../utils/erpLogic";
 import { formatPKR } from "../../utils/storeLogic";
+import { downloadStyledExcelSheet } from "../../utils/excelExport";
 const SAMPLE_CSV = `sku,name,stock,unit,reorderLevel,unitCost
 RM-008,Spicy Crispy Wings,24,kg,10,690
 RM-009,Smoky Garlic Mayo,16,bottles,6,430
 RM-010,Jalapeno Pickle Slices,12,kg,5,540`;
-function triggerCsvDownload(filename, csvContent) {
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.setAttribute("download", filename);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
 function FinanceBiImportTab({
   orders,
   menu,
@@ -79,26 +69,60 @@ function FinanceBiImportTab({
     });
   };
   const handleExportSalesCsv = () => {
-    const header = "OrderNumber,Date,Channel,Customer,Status,TotalPKR";
-    const rows = orders.map(
-      (o) => `${o.orderNumber},${o.createdAt},${o.source},"${o.customerName}",${o.status},${o.totalPkr}`
-    );
-    triggerCsvDownload("biteflow_sales_report.csv", [header, ...rows].join("\n"));
+    downloadStyledExcelSheet({
+      filename: "biteflow_sales_report.xlsx",
+      sheetName: "Sales & Orders",
+      reportTitle: "BiteFlow Burgers — Sales & Orders BI Ledger",
+      headers: ["Order #", "Date", "Channel", "Customer", "Status", "Total (PKR)"],
+      rows: orders.map((o) => [
+        o.orderNumber,
+        String(o.createdAt || "").slice(0, 16).replace("T", " "),
+        o.source,
+        o.customerName,
+        o.status,
+        Number(o.totalPkr) || 0
+      ]),
+      numericColumnIndices: [5]
+    });
   };
   const handleExportInventoryCsv = () => {
-    const header = "SKU,Name,Stock,Unit,ReorderLevel,MWAC_PKR,ValuationPKR";
-    const rows = inventory.map((i) => {
-      const mwac = erp.planningMeta[i.id]?.avgUnitCostPkr ?? i.unitCostEstimatePkr;
-      return `${i.sku},"${i.name}",${i.currentStock},${i.unit},${i.reorderLevel},${mwac},${Math.round(i.currentStock * mwac)}`;
+    downloadStyledExcelSheet({
+      filename: "biteflow_inventory_valuation.xlsx",
+      sheetName: "MWAC Valuation",
+      reportTitle: "BiteFlow Burgers — MWAC Inventory Valuation Report",
+      headers: ["SKU", "Material Name", "Stock", "Unit", "Reorder Level", "MWAC (PKR)", "Valuation (PKR)"],
+      rows: inventory.map((i) => {
+        const mwac = erp.planningMeta[i.id]?.avgUnitCostPkr ?? i.unitCostEstimatePkr;
+        return [
+          i.sku,
+          i.name,
+          Number(i.currentStock) || 0,
+          i.unit,
+          Number(i.reorderLevel) || 0,
+          Number(mwac) || 0,
+          Math.round((Number(i.currentStock) || 0) * (Number(mwac) || 0))
+        ];
+      }),
+      numericColumnIndices: [2, 4, 5, 6]
     });
-    triggerCsvDownload("biteflow_inventory_valuation.csv", [header, ...rows].join("\n"));
   };
   const handleExportApAgingCsv = () => {
-    const header = "InvoiceNumber,Supplier,DueDate,TotalPayablePKR,PaidPKR,BalancePKR,MatchStatus";
-    const rows = erp.invoices.map(
-      (i) => `${i.invoiceNumber},"${i.supplierName}",${i.dueDate},${i.totalPayablePkr},${i.paidAmountPkr},${Math.max(0, i.totalPayablePkr - i.paidAmountPkr)},${i.matchStatus}`
-    );
-    triggerCsvDownload("biteflow_ap_aging.csv", [header, ...rows].join("\n"));
+    downloadStyledExcelSheet({
+      filename: "biteflow_ap_aging.xlsx",
+      sheetName: "AP & 3-Way Match",
+      reportTitle: "BiteFlow Burgers — Accounts Payable & 3-Way Match Report",
+      headers: ["Invoice #", "Supplier", "Due Date", "Total Payable (PKR)", "Paid (PKR)", "Balance (PKR)", "Match Status"],
+      rows: erp.invoices.map((i) => [
+        i.invoiceNumber,
+        i.supplierName,
+        i.dueDate,
+        Number(i.totalPayablePkr) || 0,
+        Number(i.paidAmountPkr) || 0,
+        Math.max(0, (Number(i.totalPayablePkr) || 0) - (Number(i.paidAmountPkr) || 0)),
+        i.matchStatus
+      ]),
+      numericColumnIndices: [3, 4, 5]
+    });
   };
   return <div className="space-y-6 animate-tab-enter">
       <div>
@@ -449,17 +473,9 @@ function FinanceBiImportTab({
                   <span>Excel / CSV Raw Materials Bulk Import</span>
                 </h2>
                 <p className="text-xs text-[#6B6359]">
-                  Paste CSV rows or download the template, choose duplicate handling, and validate before syncing to Kitchen Inventory.
+                  Paste CSV rows, choose duplicate handling, and validate before syncing to Kitchen Inventory.
                 </p>
               </div>
-              <button
-    type="button"
-    onClick={() => triggerCsvDownload("biteflow_materials_template.csv", SAMPLE_CSV)}
-    className="inline-flex items-center gap-1.5 rounded-lg bg-[#EFE9DF] px-3 py-1.5 text-xs font-bold text-[#1E1B18] hover:bg-[#E2D6C3] cursor-pointer"
-  >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download Template</span>
-              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -525,7 +541,7 @@ function FinanceBiImportTab({
           <div className="xl:col-span-5 space-y-5">
             <section className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-3">
               <h3 className="font-display text-base font-bold text-[#1E1B18]">
-                1-Click BI CSV Report Exports
+                1-Click Styled Excel BI Report Exports
               </h3>
               <div className="space-y-2">
                 <button
@@ -533,7 +549,7 @@ function FinanceBiImportTab({
     onClick={handleExportSalesCsv}
     className="w-full flex items-center justify-between rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] hover:bg-[#FEF9C3] px-4 py-2.5 text-xs font-bold text-[#1E1B18] cursor-pointer"
   >
-                  <span>Sales &amp; Orders Ledger (.csv)</span>
+                  <span>Sales &amp; Orders Ledger (.xlsx)</span>
                   <Download className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
@@ -541,7 +557,7 @@ function FinanceBiImportTab({
     onClick={handleExportInventoryCsv}
     className="w-full flex items-center justify-between rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] hover:bg-[#FEF9C3] px-4 py-2.5 text-xs font-bold text-[#1E1B18] cursor-pointer"
   >
-                  <span>MWAC Inventory Valuation Report (.csv)</span>
+                  <span>MWAC Inventory Valuation Report (.xlsx)</span>
                   <Download className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
@@ -549,7 +565,7 @@ function FinanceBiImportTab({
     onClick={handleExportApAgingCsv}
     className="w-full flex items-center justify-between rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] hover:bg-[#FEF9C3] px-4 py-2.5 text-xs font-bold text-[#1E1B18] cursor-pointer"
   >
-                  <span>Accounts Payable &amp; 3-Way Match Report (.csv)</span>
+                  <span>Accounts Payable &amp; 3-Way Match Report (.xlsx)</span>
                   <Download className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>

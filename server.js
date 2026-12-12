@@ -15,6 +15,11 @@ import {
   validateNewRecipePayload,
   validateSingleMaterialEntry,
 } from './src/utils/erpAdvancedLogic.js';
+import {
+  buildDraftPurchaseOrdersFromMrp,
+  convertDraftPoToOfficialPo,
+  runFgBasedMrp,
+} from './src/utils/fgMrpEngine.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -378,6 +383,143 @@ app.get('/api/analytics/item-sales', async (req, res) => {
   } catch (err) {
     console.error('[api/analytics/item-sales GET]', err);
     res.status(500).json({ ok: false, error: 'Failed to compute item-wise sales analysis.' });
+  }
+});
+
+// FG-BASED MRP: Run Multi-Level MRP Simulation
+app.post('/api/mrp/run', async (req, res) => {
+  try {
+    const db = await readOrSeedDb();
+    const params = req.body || {};
+    const result = runFgBasedMrp({
+      ...params,
+      menu: db.store.menu || [],
+      orders: db.store.orders || [],
+      inventory: db.store.inventory || [],
+      suppliers: db.store.suppliers || [],
+      supplierMappings: db.erp.supplierMappings || [],
+      planningMeta: db.erp.planningMeta || {},
+      subAssemblies: db.erp.subAssemblies || [],
+      fgInventory: params.fgInventory || db.erp.fgInventory || {},
+      fgProductionPlans: params.fgProductionPlans || db.erp.fgProductionPlans || [],
+      purchaseOrders: db.erp.purchaseOrders || [],
+      requisitions: db.erp.requisitions || [],
+      mrpDraftPos: db.erp.mrpDraftPos || [],
+    });
+    res.json({ ok: true, result });
+  } catch (err) {
+    console.error('[api/mrp/run POST]', err);
+    res.status(500).json({ ok: false, error: 'Failed to run FG-Based MRP calculation.' });
+  }
+});
+
+// FG-BASED MRP: Generate Consolidated Draft POs (Grouped by Supplier + Plant + Terms)
+app.post('/api/mrp/draft-pos', async (req, res) => {
+  try {
+    const out = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const params = req.body || {};
+      const mrpResult = runFgBasedMrp({
+        ...params,
+        menu: db.store.menu || [],
+        orders: db.store.orders || [],
+        inventory: db.store.inventory || [],
+        suppliers: db.store.suppliers || [],
+        supplierMappings: db.erp.supplierMappings || [],
+        planningMeta: db.erp.planningMeta || {},
+        subAssemblies: db.erp.subAssemblies || [],
+        fgInventory: params.fgInventory || db.erp.fgInventory || {},
+        fgProductionPlans: params.fgProductionPlans || db.erp.fgProductionPlans || [],
+        purchaseOrders: db.erp.purchaseOrders || [],
+        requisitions: db.erp.requisitions || [],
+        mrpDraftPos: db.erp.mrpDraftPos || [],
+      });
+      const built = buildDraftPurchaseOrdersFromMrp({
+        mrpResult,
+        existingDraftPos: db.erp.mrpDraftPos || [],
+        createdBy: params.createdBy || db.store.adminUser?.name || 'MRP Engine',
+      });
+      if (built.createdDraftPos.length === 0) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            createdDraftPos: [],
+            exceptions: built.exceptions,
+            mrpDraftPos: db.erp.mrpDraftPos || [],
+            message: 'No new Draft POs created — all eligible shortages are already covered.',
+          },
+        };
+      }
+      const nextDraftPos = [...built.createdDraftPos, ...(db.erp.mrpDraftPos || [])];
+      const nextHistory = [
+        {
+          id: `run-${Date.now()}`,
+          runDate: mrpResult.mrpRunDate,
+          kitchenPlant: mrpResult.kitchenPlant,
+          horizonDays: mrpResult.planningHorizonDays,
+          fgCount: mrpResult.summary.fgProductsCount,
+          netProduction: mrpResult.summary.totalNetFgProduction,
+          materialsChecked: mrpResult.summary.materialsCheckedCount,
+          draftPosCreated: built.createdDraftPos.length,
+          exceptionsCount: built.exceptions.length,
+          createdAt: new Date().toISOString(),
+        },
+        ...(db.erp.mrpRunHistory || []),
+      ].slice(0, 20);
+      const nextErp = { ...db.erp, mrpDraftPos: nextDraftPos, mrpRunHistory: nextHistory };
+      await writeDbAtomic(db.store, nextErp);
+      return {
+        status: 201,
+        body: {
+          ok: true,
+          createdDraftPos: built.createdDraftPos,
+          exceptions: built.exceptions,
+          mrpDraftPos: nextDraftPos,
+          mrpRunHistory: nextHistory,
+        },
+      };
+    });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[api/mrp/draft-pos POST]', err);
+    res.status(500).json({ ok: false, error: 'Failed to generate Draft Purchase Orders.' });
+  }
+});
+
+// FG-BASED MRP: Approve & Convert Draft PO to Official Purchase Order
+app.post('/api/mrp/draft-pos/:id/convert', async (req, res) => {
+  try {
+    const out = await withDbLock(async () => {
+      const db = await readOrSeedDb();
+      const dpoId = req.params.id;
+      const draftPo = (db.erp.mrpDraftPos || []).find((d) => d.id === dpoId);
+      if (!draftPo) {
+        return { status: 404, body: { ok: false, error: 'Draft Purchase Order not found.' } };
+      }
+      if (draftPo.status === 'Converted to PO') {
+        return { status: 409, body: { ok: false, error: 'Draft PO has already been converted to an official PO.' } };
+      }
+      const officialPo = convertDraftPoToOfficialPo(
+        draftPo,
+        db.erp.purchaseOrders || [],
+        req.body?.approvedBy || db.store.adminUser?.name || 'Admin'
+      );
+      const nextDraftPos = (db.erp.mrpDraftPos || []).map((d) =>
+        d.id === dpoId ? { ...d, status: 'Converted to PO', convertedPoNumber: officialPo.poNumber } : d
+      );
+      const nextPurchaseOrders = [officialPo, ...(db.erp.purchaseOrders || [])];
+      const nextErp = { ...db.erp, mrpDraftPos: nextDraftPos, purchaseOrders: nextPurchaseOrders };
+      await writeDbAtomic(db.store, nextErp);
+      return {
+        status: 200,
+        body: { ok: true, officialPo, mrpDraftPos: nextDraftPos, purchaseOrders: nextPurchaseOrders },
+      };
+    });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[api/mrp/draft-pos/:id/convert POST]', err);
+    res.status(500).json({ ok: false, error: 'Failed to convert Draft PO to Official PO.' });
   }
 });
 

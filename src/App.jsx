@@ -33,6 +33,7 @@ import {
   generateNextTokenNumber
 } from "./utils/erpExtensions";
 import {
+  buildOrderDeductionPopupPayload,
   consumeInventoryBatches,
   createLinkedSalesInvoiceFromOrder,
   parseAndImportMaterialsCsv,
@@ -40,12 +41,17 @@ import {
   validateNewRecipePayload,
   validateSingleMaterialEntry
 } from "./utils/erpAdvancedLogic";
+import {
+  buildDraftPurchaseOrdersFromMrp,
+  convertDraftPoToOfficialPo
+} from "./utils/fgMrpEngine";
 import { TopModeSwitcher } from "./components/TopModeSwitcher";
 import { CustomerWebsite } from "./components/CustomerWebsite";
 import { LoginPortal } from "./components/LoginPortal";
 import { CartDrawer } from "./components/CartDrawer";
 import { AdminDashboard } from "./components/AdminDashboard";
 import { HybridModals } from "./components/admin/HybridModals";
+import { InventoryDeductionModal } from "./components/admin/InventoryDeductionModal";
 
 const VALID_SCREENS = [
   "dashboard",
@@ -111,6 +117,8 @@ function App() {
   const [lastTrackedOrderId, setLastTrackedOrderId] = useState(null);
   const [activeModal, setActiveModal] = useState(null);
   const [modalPrefill, setModalPrefill] = useState(null);
+  const [deductionAlertReport, setDeductionAlertReport] = useState(null);
+  const [focusedSupplierId, setFocusedSupplierId] = useState(null);
   const [highlights, setHighlights] = useState({});
   const [toast, setToast] = useState(null);
   const [integrationStatus, setIntegrationStatus] = useState(null);
@@ -779,6 +787,22 @@ function App() {
         };
       });
 
+      // Open prominent post-delivery Inventory Deduction & Supplier Backup Alert Popup
+      if (targetOrder) {
+        const popupPayload = buildOrderDeductionPopupPayload({
+          order: targetOrder,
+          deductedItems: result.deductedItems,
+          modifierDeductions,
+          inventory: finalInventory,
+          suppliers: state.suppliers,
+          menu: state.menu,
+          supplierMappings: erp.supplierMappings || []
+        });
+        if (popupPayload && popupPayload.materials.length > 0) {
+          setDeductionAlertReport(popupPayload);
+        }
+      }
+
       const newlyLow = result.deductedItems.filter((d) => d.becameLowStock || d.becameOutOfStock);
       const lowItem = newlyLow[0];
       if (autoCreatedPos.length > 0) {
@@ -802,6 +826,26 @@ function App() {
         showToast("emerald", "Bumped & Stock Auto-Deducted (FEFO)", summary);
       }
     }
+  };
+
+  const handleInspectOrderDeduction = (order) => {
+    if (!order) return;
+    const popupPayload = buildOrderDeductionPopupPayload({
+      order,
+      inventory: state.inventory,
+      suppliers: state.suppliers,
+      menu: state.menu,
+      supplierMappings: erp.supplierMappings || []
+    });
+    if (popupPayload) {
+      setDeductionAlertReport(popupPayload);
+    }
+  };
+
+  const handleNavigateToSupplierFromDeduction = (supplierId) => {
+    setDeductionAlertReport(null);
+    setFocusedSupplierId(supplierId || null);
+    setAdminTab("suppliers");
   };
 
   // ---- Purchasing, GRN & Auto-PO Handlers ----
@@ -1257,6 +1301,170 @@ function App() {
     );
   };
 
+  // ---- Production-Driven FG-Based MRP Handlers ----
+  const handleUpdateFgInventory = (menuItemId, nextStock) => {
+    setErp((prev) => ({
+      ...prev,
+      fgInventory: {
+        ...(prev.fgInventory || {}),
+        [menuItemId]: {
+          menuItemId,
+          onHand: Math.max(0, Number(nextStock.onHand) || 0),
+          reserved: Math.max(0, Number(nextStock.reserved) || 0),
+          blocked: Math.max(0, Number(nextStock.blocked) || 0)
+        }
+      }
+    }));
+  };
+
+  const handleAddFgProductionPlan = (input) => {
+    const planNum = `FGP-${Date.now().toString().slice(-6)}`;
+    const nextPlan = {
+      id: `fgp-${Date.now()}`,
+      planNumber: planNum,
+      menuItemId: input.menuItemId,
+      dishName: input.dishName,
+      category: input.category || "Signature Burgers",
+      variant: input.variant || "Standard",
+      kitchenPlant: input.kitchenPlant,
+      sourceType: input.sourceType || "Manual Plan",
+      plannedQuantity: Math.max(1, Number(input.plannedQuantity) || 1),
+      requirementDate: input.requirementDate,
+      bomVersion: input.bomVersion || "v1.0",
+      status: "Active",
+      coversOrderIds: []
+    };
+    setErp((prev) => ({
+      ...prev,
+      fgProductionPlans: [nextPlan, ...(prev.fgProductionPlans || [])]
+    }));
+    showToast(
+      "emerald",
+      `${planNum} Added to FG Demand`,
+      `${nextPlan.plannedQuantity} × ${nextPlan.dishName} (${nextPlan.variant}) scheduled for ${nextPlan.requirementDate}.`
+    );
+  };
+
+  const handleToggleFgPlanStatus = (planId) => {
+    let toggledPlan = null;
+    setErp((prev) => ({
+      ...prev,
+      fgProductionPlans: (prev.fgProductionPlans || []).map((p) => {
+        if (p.id !== planId) return p;
+        const nextStatus = p.status === "Cancelled" ? "Active" : "Cancelled";
+        toggledPlan = { ...p, status: nextStatus };
+        return toggledPlan;
+      })
+    }));
+    if (toggledPlan) {
+      showToast(
+        toggledPlan.status === "Cancelled" ? "alert" : "emerald",
+        `${toggledPlan.planNumber} ${toggledPlan.status}`,
+        toggledPlan.status === "Cancelled"
+          ? "Production plan cancelled — MRP material requirements recalculated."
+          : "Production plan restored to active MRP demand."
+      );
+    }
+  };
+
+  const handleGenerateFgMrpDraftPos = (mrpResult) => {
+    const built = buildDraftPurchaseOrdersFromMrp({
+      mrpResult,
+      existingDraftPos: erp.mrpDraftPos || [],
+      createdBy: state.adminUser?.name || "MRP Engine"
+    });
+    if (built.createdDraftPos.length === 0) {
+      showToast(
+        "alert",
+        "No New Draft POs Needed",
+        built.exceptions.length > 0
+          ? `${built.exceptions.length} material(s) have procurement exceptions requiring manual supplier review.`
+          : "All eligible material shortages are already covered by existing Draft POs, Open POs, or PRs (duplicate prevention active)."
+      );
+      return;
+    }
+    setErp((prev) => ({
+      ...prev,
+      mrpDraftPos: [...built.createdDraftPos, ...(prev.mrpDraftPos || [])],
+      mrpRunHistory: [
+        {
+          id: `run-${Date.now()}`,
+          runDate: mrpResult.mrpRunDate,
+          kitchenPlant: mrpResult.kitchenPlant,
+          horizonDays: mrpResult.planningHorizonDays,
+          fgCount: mrpResult.summary.fgProductsCount,
+          netProduction: mrpResult.summary.totalNetFgProduction,
+          materialsChecked: mrpResult.summary.materialsCheckedCount,
+          draftPosCreated: built.createdDraftPos.length,
+          exceptionsCount: built.exceptions.length,
+          createdAt: new Date().toISOString()
+        },
+        ...(prev.mrpRunHistory || [])
+      ].slice(0, 20)
+    }));
+    showToast(
+      "emerald",
+      `${built.createdDraftPos.length} Draft PO(s) Generated`,
+      `Consolidated by supplier & terms (${built.createdDraftPos.map((d) => d.dpoNumber).join(", ")}). Review & approve before sending.`
+    );
+  };
+
+  const handleUpdateMrpDraftPo = (dpoId, updates) => {
+    setErp((prev) => ({
+      ...prev,
+      mrpDraftPos: (prev.mrpDraftPos || []).map((d) =>
+        d.id === dpoId ? { ...d, ...updates } : d
+      )
+    }));
+    showToast("emerald", "Draft PO Saved", "Updated quantities and unit pricing saved to draft.");
+  };
+
+  const handleSubmitMrpDraftPo = (dpoId) => {
+    const target = (erp.mrpDraftPos || []).find((d) => d.id === dpoId);
+    setErp((prev) => ({
+      ...prev,
+      mrpDraftPos: (prev.mrpDraftPos || []).map((d) =>
+        d.id === dpoId ? { ...d, status: "Submitted for Approval" } : d
+      )
+    }));
+    if (target) {
+      showToast("emerald", `${target.dpoNumber} Submitted`, `Sent to management approval queue for ${target.supplierName}.`);
+    }
+  };
+
+  const handleConvertMrpDraftPoToOfficial = (dpoId) => {
+    const target = (erp.mrpDraftPos || []).find((d) => d.id === dpoId);
+    if (!target || target.status === "Converted to PO") return;
+    const officialPo = convertDraftPoToOfficialPo(
+      target,
+      erp.purchaseOrders || [],
+      state.adminUser?.name || "Admin"
+    );
+    setErp((prev) => ({
+      ...prev,
+      mrpDraftPos: (prev.mrpDraftPos || []).map((d) =>
+        d.id === dpoId ? { ...d, status: "Converted to PO", convertedPoNumber: officialPo.poNumber } : d
+      ),
+      purchaseOrders: [officialPo, ...(prev.purchaseOrders || [])]
+    }));
+    showToast(
+      "emerald",
+      `${target.dpoNumber} → ${officialPo.poNumber}`,
+      `Approved and converted to Official Purchase Order for ${officialPo.supplierName} (ready for GRN Receiving).`
+    );
+  };
+
+  const handleDeleteMrpDraftPo = (dpoId) => {
+    const target = (erp.mrpDraftPos || []).find((d) => d.id === dpoId);
+    setErp((prev) => ({
+      ...prev,
+      mrpDraftPos: (prev.mrpDraftPos || []).filter((d) => d.id !== dpoId)
+    }));
+    if (target) {
+      showToast("alert", `${target.dpoNumber} Discarded`, "Removed Draft PO — shortages are now uncovered again.");
+    }
+  };
+
   const handleRunAutoPoScan = () => {
     const res = runAutoPoTriggerCheck(state.inventory, erp);
     if (res.created.length === 0) {
@@ -1532,6 +1740,14 @@ function App() {
       taxValue
     });
 
+    const hasOverride =
+      input.finalBillOverridePkr !== undefined &&
+      Number.isFinite(Number(input.finalBillOverridePkr)) &&
+      Number(input.finalBillOverridePkr) > 0;
+    const finalPayablePkr = hasOverride
+      ? Math.round(Number(input.finalBillOverridePkr))
+      : totals.finalBillPkr;
+
     const match = evaluateThreeWayMatch({
       poQuantity: po.orderedQuantity,
       poUnitPricePkr: po.unitPricePkr,
@@ -1541,14 +1757,18 @@ function App() {
     });
 
     const today = new Date().toISOString().slice(0, 10);
+    const schemeNote = (input.specialScheme || input.notes || "").trim();
     const newInv = {
       id: `inv-doc-${Date.now()}`,
       invoiceNumber: input.invoiceNumber,
+      poId: po.id,
+      poNumber: po.poNumber,
       supplierId: po.supplierId,
       supplierName: po.supplierName,
       linkedPoNumber: po.poNumber,
       linkedGrnNumber: input.linkedGrnNumber || `GRN-${Date.now().toString().slice(-6)}`,
       materialName: po.materialName,
+      items: Array.isArray(input.items) && input.items.length > 0 ? input.items : po.items || [],
       poQuantity: po.orderedQuantity,
       grnAcceptedQuantity: po.receivedQuantity > 0 ? po.receivedQuantity : po.orderedQuantity,
       invoiceQuantity: billedQty,
@@ -1562,11 +1782,12 @@ function App() {
       taxType,
       taxValue,
       taxPkr: totals.taxPkr,
-      totalPayablePkr: totals.finalBillPkr,
+      totalPayablePkr: finalPayablePkr,
       paidAmountPkr: 0,
       invoiceDate: today,
       dueDate: input.dueDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-      notes: (input.notes || "").trim(),
+      specialScheme: (input.specialScheme || "").trim(),
+      notes: schemeNote,
       matchStatus: match.matchStatus,
       exceptionReason: match.exceptionReason,
       status: match.matchStatus === "Matched" ? "Ready for Payment" : "Exception"
@@ -1584,7 +1805,7 @@ function App() {
           description: `Supplier Invoice — ${po.supplierName} (Subtotal PKR ${totals.subtotalPkr.toLocaleString()}, Disc -PKR ${totals.discountPkr.toLocaleString()}, Tax +PKR ${totals.taxPkr.toLocaleString()})`,
           debitAccount: "1200 · Purchases & Input Tax",
           creditAccount: "2100 · Accounts Payable",
-          amountPkr: totals.finalBillPkr
+          amountPkr: finalPayablePkr
         },
         ...(prev.journalEntries || [])
       ]
@@ -1593,7 +1814,7 @@ function App() {
     showToast(
       "emerald",
       `Invoice ${newInv.invoiceNumber} Saved`,
-      `Final Bill PKR ${totals.finalBillPkr.toLocaleString()} (Disc -${totals.discountPkr.toLocaleString()} · Tax +${totals.taxPkr.toLocaleString()}). Ready for payment.`
+      `Final Bill PKR ${finalPayablePkr.toLocaleString()} (Disc -${totals.discountPkr.toLocaleString()} · Tax +${totals.taxPkr.toLocaleString()}). Ready for payment.`
     );
     return newInv;
   };
@@ -1629,51 +1850,67 @@ function App() {
   };
 
   const handleRecordSupplierPayment = (input) => {
-    const inv = erp.invoices.find((i) => i.id === input.invoiceId);
+    const inv = erp.invoices.find((i) => i.id === input.invoiceId) || input.invoiceSnapshot;
     if (!inv) return;
     const today = new Date().toISOString().slice(0, 10);
     const payNumber = `PAY-${Date.now().toString().slice(-6)}`;
-    setErp((prev) => ({
-      ...prev,
-      invoices: prev.invoices.map((i) => {
-        if (i.id !== input.invoiceId) return i;
-        const nextPaid = Math.min(i.totalPayablePkr, i.paidAmountPkr + input.amountPkr);
-        return {
-          ...i,
-          paidAmountPkr: nextPaid,
-          status: nextPaid >= i.totalPayablePkr ? "Fully Paid" : "Partially Paid"
-        };
-      }),
-      payments: [
-        {
-          id: `pay-${Date.now()}`,
-          paymentNumber: payNumber,
-          invoiceId: inv.id,
-          invoiceNumber: inv.invoiceNumber,
-          supplierName: inv.supplierName,
-          amountPkr: input.amountPkr,
-          method: input.method,
-          account: input.account,
-          reference: input.reference,
-          paymentDate: today,
-          recordedBy: state.adminUser?.name || "Admin"
-        },
-        ...(prev.payments || [])
-      ],
-      journalEntries: [
-        {
-          id: `je-${Date.now()}`,
-          entryNumber: `JE-${Date.now().toString().slice(-6)}`,
-          date: today,
-          reference: payNumber,
-          description: `Supplier AP Settlement — ${inv.supplierName} (${inv.invoiceNumber})`,
-          debitAccount: "2100 · Accounts Payable",
-          creditAccount: input.account === "Cash Drawer" ? "1010 · Cash Drawer" : "1020 · Meezan Bank Main",
-          amountPkr: input.amountPkr
-        },
-        ...(prev.journalEntries || [])
-      ]
-    }));
+    setErp((prev) => {
+      const existsInState = (prev.invoices || []).some((i) => i.id === input.invoiceId);
+      const updatedInvoices = existsInState
+        ? prev.invoices.map((i) => {
+            if (i.id !== input.invoiceId) return i;
+            const nextPaid = Math.min(i.totalPayablePkr, (i.paidAmountPkr || 0) + input.amountPkr);
+            return {
+              ...i,
+              paidAmountPkr: nextPaid,
+              status: nextPaid >= i.totalPayablePkr ? "Fully Paid" : "Partially Paid"
+            };
+          })
+        : [
+            {
+              ...inv,
+              paidAmountPkr: Math.min(inv.totalPayablePkr, (inv.paidAmountPkr || 0) + input.amountPkr),
+              status:
+                (inv.paidAmountPkr || 0) + input.amountPkr >= inv.totalPayablePkr
+                  ? "Fully Paid"
+                  : "Partially Paid"
+            },
+            ...(prev.invoices || [])
+          ];
+      return {
+        ...prev,
+        invoices: updatedInvoices,
+        payments: [
+          {
+            id: `pay-${Date.now()}`,
+            paymentNumber: payNumber,
+            invoiceId: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            supplierName: inv.supplierName,
+            amountPkr: input.amountPkr,
+            method: input.method,
+            account: input.account,
+            reference: input.reference,
+            paymentDate: today,
+            recordedBy: state.adminUser?.name || "Admin"
+          },
+          ...(prev.payments || [])
+        ],
+        journalEntries: [
+          {
+            id: `je-${Date.now()}`,
+            entryNumber: `JE-${Date.now().toString().slice(-6)}`,
+            date: today,
+            reference: payNumber,
+            description: `Supplier AP Settlement — ${inv.supplierName} (${inv.invoiceNumber})`,
+            debitAccount: "2100 · Accounts Payable",
+            creditAccount: input.account === "Cash Drawer" ? "1010 · Cash Drawer" : "1020 · Meezan Bank Main",
+            amountPkr: input.amountPkr
+          },
+          ...(prev.journalEntries || [])
+        ]
+      };
+    });
     showToast("emerald", `${payNumber} Posted`, `Paid PKR ${input.amountPkr.toLocaleString()} toward ${inv.invoiceNumber}.`);
   };
 
@@ -2430,6 +2667,14 @@ function App() {
             }))
           }
           onGenerateMrpConsolidatedPos={handleGenerateMrpConsolidatedPos}
+          onUpdateFgInventory={handleUpdateFgInventory}
+          onAddFgProductionPlan={handleAddFgProductionPlan}
+          onToggleFgPlanStatus={handleToggleFgPlanStatus}
+          onGenerateDraftPos={handleGenerateFgMrpDraftPos}
+          onUpdateDraftPo={handleUpdateMrpDraftPo}
+          onSubmitDraftPoForApproval={handleSubmitMrpDraftPo}
+          onConvertDraftPoToOfficial={handleConvertMrpDraftPoToOfficial}
+          onDeleteDraftPo={handleDeleteMrpDraftPo}
           onCreateProductionOrder={(input) => {
             const ing = state.inventory.find((i) => i.id === input.ingredientId);
             const unitCost =
@@ -2717,6 +2962,17 @@ function App() {
           onConsumeInventoryBatch={handleConsumeInventoryBatch}
           onUpdateBatchRotationConfig={handleUpdateBatchRotationConfig}
           onCreateSalesInvoiceFromOrder={handleCreateSalesInvoiceFromOrder}
+          onInspectOrderDeduction={handleInspectOrderDeduction}
+          focusedSupplierId={focusedSupplierId}
+          onClearFocusedSupplier={() => setFocusedSupplierId(null)}
+        />
+      )}
+
+      {activeView === "admin" && (
+        <InventoryDeductionModal
+          report={deductionAlertReport}
+          onClose={() => setDeductionAlertReport(null)}
+          onNavigateToSupplier={handleNavigateToSupplierFromDeduction}
         />
       )}
 

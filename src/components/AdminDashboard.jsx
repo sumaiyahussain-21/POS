@@ -168,7 +168,19 @@ function AdminDashboard({
   onDeleteMaterialEntry,
   onConsumeInventoryBatch,
   onUpdateBatchRotationConfig,
-  onCreateSalesInvoiceFromOrder
+  onCreateSalesInvoiceFromOrder,
+  onInspectOrderDeduction,
+  focusedSupplierId,
+  onClearFocusedSupplier,
+  // FG-Based MRP Handlers
+  onUpdateFgInventory,
+  onAddFgProductionPlan,
+  onToggleFgPlanStatus,
+  onGenerateDraftPos,
+  onUpdateDraftPo,
+  onSubmitDraftPoForApproval,
+  onConvertDraftPoToOfficial,
+  onDeleteDraftPo
 }) {
   const [commandInput, setCommandInput] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -265,7 +277,7 @@ function AdminDashboard({
             badge: activeKdsCount > 0 ? String(activeKdsCount) : undefined
           },
           { id: "menu", label: "Recipes & BoM", icon: UtensilsCrossed },
-          { id: "production", label: "Date-Range MRP Planner", icon: Cpu }
+          { id: "production", label: "FG-Based MRP Planner", icon: Cpu }
         ]
       },
       {
@@ -829,6 +841,7 @@ function AdminDashboard({
                   onDeleteOrder={onDeleteOrder}
                   onRecordInvoicePayment={onRecordInvoicePayment}
                   onCreateSalesInvoiceFromOrder={onCreateSalesInvoiceFromOrder}
+                  onInspectOrderDeduction={onInspectOrderDeduction}
                   onNavigateToInvoices={() => onSelectTab("sales-invoices")}
                   onCloseShiftZReport={onCloseShiftZReport}
                   onOpenNewShift={onOpenNewShift}
@@ -908,6 +921,15 @@ function AdminDashboard({
                   onCreateProductionOrder={onCreateProductionOrder}
                   onCompleteProductionOrder={onCompleteProductionOrder}
                   onToggleBatchQuarantine={onToggleBatchQuarantine}
+                  onUpdateFgInventory={onUpdateFgInventory}
+                  onAddFgProductionPlan={onAddFgProductionPlan}
+                  onToggleFgPlanStatus={onToggleFgPlanStatus}
+                  onGenerateDraftPos={onGenerateDraftPos}
+                  onUpdateDraftPo={onUpdateDraftPo}
+                  onSubmitDraftPoForApproval={onSubmitDraftPoForApproval}
+                  onConvertDraftPoToOfficial={onConvertDraftPoToOfficial}
+                  onDeleteDraftPo={onDeleteDraftPo}
+                  onNavigateToPurchaseOrders={() => onSelectTab("purchase-orders")}
                 />
               )}
 
@@ -978,6 +1000,9 @@ function AdminDashboard({
                   onSaveGrnDocument={onSaveGrnDocument}
                   onUpdateAutoPoConfig={onUpdateAutoPoConfig}
                   onRunAutoPoScan={onRunAutoPoScan}
+                  onCreateInvoice={onCreateInvoice}
+                  onRecordSupplierPayment={onRecordSupplierPayment}
+                  onNavigateToSupplierBills={() => onSelectTab("supplier-bills")}
                 />
               )}
 
@@ -986,6 +1011,8 @@ function AdminDashboard({
                   suppliers={suppliers}
                   inventory={inventory}
                   erp={erp}
+                  focusedSupplierId={focusedSupplierId}
+                  onClearFocusedSupplier={onClearFocusedSupplier}
                   onOpenAddSupplier={() => onOpenModal("add-supplier")}
                   onImportSuppliersCsv={onImportSuppliersCsv}
                   onDeleteSupplier={onDeleteSupplier}

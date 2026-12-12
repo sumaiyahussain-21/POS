@@ -21,6 +21,7 @@ import {
 import { runDateRangeMrp } from "../../utils/erpExtensions";
 import { calculateItemWiseSalesAnalysis } from "../../utils/erpAdvancedLogic";
 import { formatPKR, formatStockQuantity } from "../../utils/storeLogic";
+import { FgMrpWorkspace } from "./FgMrpWorkspace";
 
 function ProductionMrpTab({
   menu,
@@ -32,9 +33,18 @@ function ProductionMrpTab({
   onGenerateMrpPrs,
   onCreateProductionOrder,
   onCompleteProductionOrder,
-  onToggleBatchQuarantine
+  onToggleBatchQuarantine,
+  onUpdateFgInventory,
+  onAddFgProductionPlan,
+  onToggleFgPlanStatus,
+  onGenerateDraftPos,
+  onUpdateDraftPo,
+  onSubmitDraftPoForApproval,
+  onConvertDraftPoToOfficial,
+  onDeleteDraftPo,
+  onNavigateToPurchaseOrders
 }) {
-  const [subTab, setSubTab] = useState("mrp");
+  const [subTab, setSubTab] = useState("fg-mrp");
   const todayStr = new Date().toISOString().slice(0, 10);
   const weekAgoStr = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
 
@@ -206,17 +216,18 @@ function ProductionMrpTab({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
-            Date-Range MRP Run Planner &amp; Item-Wise Sales Analysis
+            FG-Based MRP &amp; Kitchen Production Planning
           </h1>
           <p className="text-sm text-[#574E42] mt-1">
-            Analyze real item-wise sales over any date range, forecast kitchen demand, and generate consolidated Direct Purchase Orders for shortages.
+            Production-driven multi-level MRP: calculate net menu dish production, explode BOMs across ingredients, audit usable stock &amp; open supplies, and generate consolidated supplier Draft POs.
           </p>
         </div>
       </div>
 
       <div role="tablist" aria-label="Production and MRP sections" className="flex flex-wrap gap-2">
         {[
-          { id: "mrp", label: `Date-Range MRP & Item Sales (${shortageRows.length} Shortages)`, icon: Cpu },
+          { id: "fg-mrp", label: `FG-Based MRP (4-Screen ERP)`, icon: Cpu },
+          { id: "mrp", label: `Date-Range Item Sales & Forecast (${shortageRows.length})`, icon: BarChart3 },
           { id: "production", label: `Production & Yield (${erp.productionOrders.length})`, icon: ChefHat },
           { id: "costing", label: `BOM & Product Costing`, icon: Calculator },
           { id: "batches", label: `FEFO Batches (${erp.batches.length})`, icon: Layers }
@@ -229,6 +240,7 @@ function ProductionMrpTab({
               type="button"
               role="tab"
               aria-selected={active}
+              data-testid={`prod-subtab-${tab.id}`}
               onClick={() => setSubTab(tab.id)}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold border transition-colors cursor-pointer ${
                 active
@@ -242,6 +254,26 @@ function ProductionMrpTab({
           );
         })}
       </div>
+
+      {/* PRIMARY SUB-TAB: 4-Screen Production-Driven FG-Based MRP */}
+      {subTab === "fg-mrp" && (
+        <FgMrpWorkspace
+          menu={menu}
+          orders={orders}
+          inventory={inventory}
+          suppliers={suppliers}
+          erp={erp}
+          onUpdateFgInventory={onUpdateFgInventory}
+          onAddFgProductionPlan={onAddFgProductionPlan}
+          onToggleFgPlanStatus={onToggleFgPlanStatus}
+          onGenerateDraftPos={onGenerateDraftPos}
+          onUpdateDraftPo={onUpdateDraftPo}
+          onSubmitDraftPoForApproval={onSubmitDraftPoForApproval}
+          onConvertDraftPoToOfficial={onConvertDraftPoToOfficial}
+          onDeleteDraftPo={onDeleteDraftPo}
+          onNavigateToPurchaseOrders={onNavigateToPurchaseOrders}
+        />
+      )}
 
       {/* SUB-TAB 1: Date-Range MRP Run Planner + Item-Wise Sales Analysis */}
       {subTab === "mrp" && (

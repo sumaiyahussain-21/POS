@@ -927,3 +927,192 @@ export function createLinkedSalesInvoiceFromOrder(
 
   return { ok: true, duplicate: false, error: null, invoice };
 }
+
+// ---------------------------------------------------------------------------
+// MODULE 13: Post-Delivery Inventory Deduction & Backup Stock Supplier Alert
+// ---------------------------------------------------------------------------
+export function buildOrderDeductionPopupPayload({
+  order,
+  deductedItems = [],
+  modifierDeductions = [],
+  inventory = [],
+  suppliers = [],
+  menu = [],
+  supplierMappings = [],
+  nowIso = new Date().toISOString()
+}) {
+  if (!order) return null;
+
+  const invById = new Map(inventory.map((i) => [i.id, i]));
+  const supById = new Map(suppliers.map((s) => [s.id, s]));
+  const menuById = new Map(menu.map((m) => [m.id, m]));
+
+  const deductedMap = new Map();
+  const addDeduction = (inventoryItemId, amount, fallbackMeta = {}) => {
+    const qty = Number(amount);
+    if (!inventoryItemId || !Number.isFinite(qty) || qty <= 0) return;
+    const prev = deductedMap.get(inventoryItemId);
+    if (prev) {
+      prev.deductedAmount = Number((prev.deductedAmount + qty).toFixed(3));
+    } else {
+      deductedMap.set(inventoryItemId, {
+        inventoryItemId,
+        deductedAmount: Number(qty.toFixed(3)),
+        fallbackMeta
+      });
+    }
+  };
+
+  if (Array.isArray(deductedItems) && deductedItems.length > 0) {
+    for (const d of deductedItems) {
+      addDeduction(d.id || d.inventoryItemId, d.amount ?? d.deductedAmount, d);
+    }
+    for (const m of modifierDeductions || []) {
+      addDeduction(m.id || m.inventoryItemId, m.amount ?? m.deductedAmount, m);
+    }
+  } else {
+    // Reconstruct recipe deductions for already-delivered orders inspected from All Sales Orders
+    for (const line of order.items || []) {
+      const lineQty = Number(line.quantity) || 0;
+      if (lineQty <= 0) continue;
+      const menuItem =
+        menuById.get(line.menuItemId) ||
+        menu.find(
+          (m) =>
+            m.name &&
+            line.name &&
+            m.name.trim().toLowerCase() === line.name.trim().toLowerCase()
+        );
+      if (menuItem && Array.isArray(menuItem.recipe)) {
+        for (const req of menuItem.recipe) {
+          addDeduction(req.inventoryItemId, (Number(req.quantity) || 0) * lineQty);
+        }
+      }
+      for (const mod of line.modifiers || []) {
+        if (mod.inventoryItemId && Number(mod.deductQty) > 0) {
+          addDeduction(mod.inventoryItemId, Number(mod.deductQty) * lineQty);
+        }
+      }
+    }
+  }
+
+  const orderMenuItemIds = new Set((order.items || []).map((i) => i.menuItemId).filter(Boolean));
+
+  const resolveSupplier = (invItem) => {
+    if (!invItem) return null;
+    const preferredMap = (supplierMappings || []).find(
+      (m) => m.inventoryItemId === invItem.id && m.preferred && supById.has(m.supplierId)
+    );
+    if (preferredMap) return supById.get(preferredMap.supplierId);
+
+    const anyMap = (supplierMappings || []).find(
+      (m) => m.inventoryItemId === invItem.id && supById.has(m.supplierId)
+    );
+    if (anyMap) return supById.get(anyMap.supplierId);
+
+    if (invItem.supplierId && supById.has(invItem.supplierId)) {
+      return supById.get(invItem.supplierId);
+    }
+    if (invItem.supplierName) {
+      const byName = suppliers.find(
+        (s) => s.name.trim().toLowerCase() === invItem.supplierName.trim().toLowerCase()
+      );
+      if (byName) return byName;
+    }
+    return {
+      id: invItem.supplierId || "",
+      name: invItem.supplierName || "Assigned Supplier",
+      contactPerson: "Supplier Desk",
+      phoneNumber: "",
+      whatsappNumber: "",
+      category: "General Supplies"
+    };
+  };
+
+  const computeEstimatedServingsLeft = (inventoryItemId, remainingStock) => {
+    const usagesInOrder = [];
+    const usagesAnywhere = [];
+    for (const m of menu) {
+      for (const req of m.recipe || []) {
+        if (req.inventoryItemId === inventoryItemId && Number(req.quantity) > 0) {
+          const servings = Math.floor(remainingStock / Number(req.quantity));
+          usagesAnywhere.push(servings);
+          if (orderMenuItemIds.has(m.id)) {
+            usagesInOrder.push(servings);
+          }
+        }
+      }
+    }
+    const pool = usagesInOrder.length > 0 ? usagesInOrder : usagesAnywhere;
+    if (pool.length === 0) return Math.max(0, Math.floor(remainingStock));
+    return Math.max(0, Math.min(...pool));
+  };
+
+  const materials = [];
+  for (const { inventoryItemId, deductedAmount, fallbackMeta } of deductedMap.values()) {
+    const inv = invById.get(inventoryItemId);
+    const remainingStock = Number(
+      Math.max(0, inv?.currentStock ?? fallbackMeta?.newStock ?? 0).toFixed(2)
+    );
+    const unit = inv?.unit || fallbackMeta?.unit || "units";
+    const reorderLevel = Number(inv?.reorderLevel ?? 10);
+    const reorderQuantity = Number(inv?.reorderQuantity ?? 20);
+    const estimatedServingsLeft = computeEstimatedServingsLeft(inventoryItemId, remainingStock);
+    const isOutOfStock = remainingStock <= 0;
+    const isLowBackup =
+      isOutOfStock ||
+      remainingStock <= reorderLevel ||
+      remainingStock <= 10 ||
+      estimatedServingsLeft <= 10;
+    const supplier = resolveSupplier(inv);
+
+    materials.push({
+      inventoryItemId,
+      sku: inv?.sku || inventoryItemId.toUpperCase(),
+      name: inv?.name || fallbackMeta?.name || inventoryItemId,
+      unit,
+      deductedAmount: Number(deductedAmount.toFixed(2)),
+      remainingStock,
+      reorderLevel,
+      reorderQuantity,
+      estimatedServingsLeft,
+      isOutOfStock,
+      isLowBackup,
+      inventoryItem: inv || {
+        id: inventoryItemId,
+        sku: inventoryItemId,
+        name: fallbackMeta?.name || inventoryItemId,
+        currentStock: remainingStock,
+        unit,
+        reorderLevel,
+        reorderQuantity
+      },
+      supplier
+    });
+  }
+
+  // Surface out-of-stock and low-backup materials first so staff act immediately
+  materials.sort((a, b) => {
+    if (a.isOutOfStock !== b.isOutOfStock) return a.isOutOfStock ? -1 : 1;
+    if (a.isLowBackup !== b.isLowBackup) return a.isLowBackup ? -1 : 1;
+    return a.estimatedServingsLeft - b.estimatedServingsLeft;
+  });
+
+  const itemsSummary = (order.items || [])
+    .map((it) => `${it.quantity}× ${it.name}`)
+    .join(", ");
+
+  return {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    customerName: order.customerName || "Walk-in Customer",
+    channel: order.source || "POS",
+    itemsSummary,
+    deliveredAt: nowIso,
+    totalDeductedMaterials: materials.length,
+    lowBackupCount: materials.filter((m) => m.isLowBackup).length,
+    outOfStockCount: materials.filter((m) => m.isOutOfStock).length,
+    materials
+  };
+}
+
