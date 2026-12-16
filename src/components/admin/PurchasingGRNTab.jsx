@@ -107,7 +107,7 @@ function PurchasingGRNTab({
     type="button"
     onClick={() => onTogglePaymentStatus(record.id)}
     title="Click to toggle Paid / Credit status"
-    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${record.paymentStatus === "Paid" ? "bg-[#ECFDF5] border border-[#25D366]/40 text-[#15803D] hover:bg-[#D1FAE5]" : "bg-[#FEF9C3] border border-[#F59E0B]/45 text-[#92400E] hover:bg-[#FDE047]"}`}
+    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${record.paymentStatus === "Paid" ? "bg-[#DCFCE7] border border-[#25D366]/40 text-[#15803D] hover:bg-[#DCFCE7]" : "bg-[#FEF9C3] border border-[#F59E0B]/45 text-[#B45309] hover:bg-[#FAF6EC]"}`}
   >
                         {record.paymentStatus === "Paid" ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                         <span>{record.paymentStatus}</span>

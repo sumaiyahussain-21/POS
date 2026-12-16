@@ -13,9 +13,11 @@ import {
   createCustomerOrder,
   createPosOrder,
   formatPKR,
+  getAllowedOrderStatuses,
   getMenuItemAvailability,
   getPoGrnLineItems,
   isLowStock,
+  isOrderStatusLocked,
   logInventoryWastage,
   parseVoiceCommand,
   recordPurchaseAndRestock,
@@ -275,4 +277,40 @@ test("SRS Page 13 getPoGrnLineItems maps multi-line PO items and single-line fal
   assert.equal(singleRows[0].qty, 25);
   assert.equal(singleRows[0].unit, "L");
 });
+
+test("Delivered and Cancelled orders are locked and cannot revert to Pending, Preparing, or Ready", () => {
+  assert.equal(isOrderStatusLocked("Delivered"), true);
+  assert.equal(isOrderStatusLocked("Cancelled"), true);
+  assert.equal(isOrderStatusLocked("Pending"), false);
+  assert.deepEqual(getAllowedOrderStatuses("Delivered"), ["Delivered"]);
+  assert.deepEqual(getAllowedOrderStatuses("Cancelled"), ["Cancelled"]);
+  assert.deepEqual(getAllowedOrderStatuses("Ready"), ["Ready", "Delivered"]);
+
+  const state = createInitialState();
+  const deliveredOrder = state.orders.find((o) => o.status === "Delivered");
+  assert.ok(deliveredOrder);
+  const revertAttempt = transitionOrderStatus(
+    state.orders,
+    state.inventory,
+    state.menu,
+    deliveredOrder.id,
+    "Pending"
+  );
+  assert.equal(
+    revertAttempt.orders.find((o) => o.id === deliveredOrder.id)?.status,
+    "Delivered"
+  );
+  const revertReady = transitionOrderStatus(
+    state.orders,
+    state.inventory,
+    state.menu,
+    deliveredOrder.id,
+    "Ready"
+  );
+  assert.equal(
+    revertReady.orders.find((o) => o.id === deliveredOrder.id)?.status,
+    "Delivered"
+  );
+});
+
 

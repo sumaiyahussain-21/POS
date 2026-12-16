@@ -19,6 +19,7 @@ import {
   isLowStock
 } from "../../utils/storeLogic";
 import { useVoiceRecognition } from "../../utils/voiceSpeech";
+import { SearchableSelect } from "../ui/SearchableSelect";
 function EmbeddedVoiceBar({
   placeholder,
   samplePhrase,
@@ -32,7 +33,7 @@ function EmbeddedVoiceBar({
   });
   return <div className="rounded-xl bg-[#FEF9C3]/75 border border-[#F59E0B]/35 p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#92400E]">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#B45309]">
           <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>AI Voice Auto-Fill</span>
         </span>
@@ -85,7 +86,7 @@ function EmbeddedVoiceBar({
       </div>
 
       {initialBanner && <p className="text-[11px] font-medium text-[#15803D]">{initialBanner}</p>}
-      {unsupportedMessage && <p className="text-[11px] text-[#92400E]">{unsupportedMessage}</p>}
+      {unsupportedMessage && <p className="text-[11px] text-[#B45309]">{unsupportedMessage}</p>}
     </div>;
 }
 function HybridModals({
@@ -323,7 +324,7 @@ function PosOrderModalContent({
             <label htmlFor="pos-item" className="block text-xs font-semibold text-[#3B3630] mb-1">
               Menu Item
             </label>
-            <select
+            <SearchableSelect
     id="pos-item"
     value={selectedMenuId}
     onChange={(e) => setSelectedMenuId(e.target.value)}
@@ -332,7 +333,7 @@ function PosOrderModalContent({
               {menu.map((m) => <option key={m.id} value={m.id}>
                   {m.name} ({formatPKR(m.pricePkr)})
                 </option>)}
-            </select>
+            </SearchableSelect>
           </div>
           <div className="w-20">
             <label htmlFor="pos-qty" className="block text-xs font-semibold text-[#3B3630] mb-1">
@@ -350,7 +351,7 @@ function PosOrderModalContent({
           <button
     type="button"
     onClick={addLineItem}
-    className="rounded-xl bg-[#EFE9DF] border border-[#D8CFC2] px-3 py-2 text-xs font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer h-[38px]"
+    className="rounded-xl bg-[#EFE9DF] border border-[#D8CFC2] px-3 py-2 text-xs font-bold text-[#1E1B18] hover:bg-[#1E1B18] hover:text-[#FDE047] cursor-pointer h-[38px]"
   >
             + Add
           </button>
@@ -373,7 +374,7 @@ function PosOrderModalContent({
     type="button"
     onClick={() => setItems((prev) => prev.filter((i) => i.menuItemId !== item.menuItemId))}
     aria-label={`Remove ${item.name}`}
-    className="text-[#8C8275] hover:text-red-600 cursor-pointer"
+    className="text-[#8C8275] hover:text-[#B91C1C] cursor-pointer"
   >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -478,7 +479,7 @@ function ReceiveStockModalContent({
           <label htmlFor="grn-material" className="block text-xs font-semibold text-[#3B3630] mb-1">
             Raw Material SKU
           </label>
-          <select
+          <SearchableSelect
     id="grn-material"
     value={itemId}
     onChange={(e) => handleMaterialChange(e.target.value)}
@@ -488,7 +489,7 @@ function ReceiveStockModalContent({
                 {item.sku} · {item.name} ({formatStockQuantity(item.currentStock, item.unit)}
                 {isLowStock(item) ? " \u2014 LOW" : ""})
               </option>)}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -557,8 +558,8 @@ function ReceiveStockModalContent({
           </div>
         </div>
 
-        {selected && parsedQty > 0 && <div className="rounded-xl bg-[#ECFDF5] border border-[#25D366]/35 px-3.5 py-2.5 flex items-center justify-between text-xs">
-            <span className="text-[#166534] font-medium">New Stock Level:</span>
+        {selected && parsedQty > 0 && <div className="rounded-xl bg-[#DCFCE7] border border-[#25D366]/35 px-3.5 py-2.5 flex items-center justify-between text-xs">
+            <span className="text-[#15803D] font-medium">New Stock Level:</span>
             <span className="font-mono font-bold text-[#15803D]">
               {formatStockQuantity(selected.currentStock, selected.unit)} →{" "}
               {formatStockQuantity(selected.currentStock + parsedQty, selected.unit)}
@@ -613,10 +614,10 @@ function RestockSupplierModalContent({
     onApplyPhrase={onVoicePhrase}
   />
 
-        {lowItems.length === 0 ? <div className="rounded-xl bg-[#ECFDF5] border border-[#25D366]/35 p-4 flex items-center gap-3 text-xs text-[#166534]">
+        {lowItems.length === 0 ? <div className="rounded-xl bg-[#DCFCE7] border border-[#25D366]/35 p-4 flex items-center gap-3 text-xs text-[#15803D]">
             <CheckCircle2 className="h-5 w-5 text-[#15803D] shrink-0" />
             <span>All raw materials are healthy. Showing top suppliers for proactive replenishment.</span>
-          </div> : <p className="text-xs font-bold text-red-700 flex items-center gap-1.5">
+          </div> : <p className="text-xs font-bold text-[#B91C1C] flex items-center gap-1.5">
             <AlertTriangle className="h-4 w-4" />
             <span>{lowItems.length} raw materials require urgent vendor restock</span>
           </p>}
@@ -640,7 +641,7 @@ function RestockSupplierModalContent({
                       {item.supplierName} · Suggested reorder: {item.reorderQuantity} {item.unit}
                     </p>
                   </div>
-                  <span className="font-mono text-xs font-bold text-red-700 whitespace-nowrap">
+                  <span className="font-mono text-xs font-bold text-[#B91C1C] whitespace-nowrap">
                     {formatStockQuantity(item.currentStock, item.unit)} left
                   </span>
                 </div>
@@ -648,7 +649,7 @@ function RestockSupplierModalContent({
                 <div className="flex flex-wrap items-center gap-2">
                   <a
       href={callHref}
-      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-3 py-2 text-xs font-bold text-white hover:bg-[#1D4ED8] whitespace-nowrap"
+      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E1B18] px-3 py-2 text-xs font-bold text-[#FDE047] hover:bg-[#332E29] whitespace-nowrap"
     >
                     <Phone className="h-3.5 w-3.5" />
                     <span>Call Supplier</span>
@@ -701,20 +702,10 @@ function AddItemModalContent({
   const [reorderLevel, setReorderLevel] = useState("10");
   const [leadDays, setLeadDays] = useState("2");
   const [unitCostEstimate, setUnitCostEstimate] = useState("450");
-  const [procurementType, setProcurementType] = useState("Draft PO");
-  const [supplierSearch, setSupplierSearch] = useState("");
+  const [procurementType, setProcurementType] = useState("Automatic Purchasing");
   const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? "");
 
-  const filteredSuppliers = suppliers.filter((s) => {
-    const q = supplierSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.name.toLowerCase().includes(q) ||
-      (s.category || "").toLowerCase().includes(q) ||
-      (s.contactPerson || "").toLowerCase().includes(q)
-    );
-  });
-  const selectedSupplier = suppliers.find((s) => s.id === supplierId) || filteredSuppliers[0] || null;
+  const selectedSupplier = suppliers.find((s) => s.id === supplierId) || suppliers[0] || null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -730,7 +721,6 @@ function AddItemModalContent({
       });
     } else {
       if (!stockName.trim()) return;
-      const isAutoPo = procurementType === "Automatic Purchase order to Supplier";
       onAddInventory({
         sku,
         name: stockName,
@@ -740,7 +730,8 @@ function AddItemModalContent({
         reorderQuantity: Math.max(10, (Number.parseFloat(reorderLevel) || 5) * 2),
         leadDays: Math.max(1, Number.parseInt(leadDays, 10) || 2),
         procurementType,
-        supplierId: isAutoPo ? (selectedSupplier?.id || supplierId) : "",
+        supplierId: selectedSupplier?.id || supplierId || "",
+        supplierName: selectedSupplier?.name || "",
         unitCostEstimatePkr: Math.max(1, Number.parseFloat(unitCostEstimate) || 450)
       });
     }
@@ -815,7 +806,7 @@ function AddItemModalContent({
                 <label htmlFor="new-dish-cat" className="block text-xs font-semibold text-[#3B3630] mb-1">
                   Category
                 </label>
-                <select
+                <SearchableSelect
                   id="new-dish-cat"
                   value={dishCategory}
                   onChange={(e) => setDishCategory(e.target.value)}
@@ -826,7 +817,7 @@ function AddItemModalContent({
                   <option value="Crispy Box Deals">Crispy Box Deals</option>
                   <option value="Fries & Sides">Fries &amp; Sides</option>
                   <option value="Beverages">Beverages</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label htmlFor="new-dish-price" className="block text-xs font-semibold text-[#3B3630] mb-1">
@@ -861,7 +852,7 @@ function AddItemModalContent({
                 <label htmlFor="new-dish-ing" className="block text-xs font-semibold text-[#3B3630] mb-1">
                   Primary Recipe Ingredient
                 </label>
-                <select
+                <SearchableSelect
                   id="new-dish-ing"
                   value={recipeInvId}
                   onChange={(e) => setRecipeInvId(e.target.value)}
@@ -870,7 +861,7 @@ function AddItemModalContent({
                   {inventory.map((i) => <option key={i.id} value={i.id}>
                       {i.name} ({i.unit})
                     </option>)}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label htmlFor="new-dish-ing-qty" className="block text-xs font-semibold text-[#3B3630] mb-1">
@@ -924,7 +915,7 @@ function AddItemModalContent({
                 <label htmlFor="new-stock-unit" className="block text-xs font-semibold text-[#3B3630] mb-1">
                   Unit
                 </label>
-                <select
+                <SearchableSelect
                   id="new-stock-unit"
                   value={stockUnit}
                   onChange={(e) => setStockUnit(e.target.value)}
@@ -938,7 +929,7 @@ function AddItemModalContent({
                   <option value="slices">slices</option>
                   <option value="bottles">bottles</option>
                   <option value="cans">cans</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label htmlFor="new-stock-reorder" className="block text-xs font-semibold text-[#3B3630] mb-1">
@@ -1002,106 +993,59 @@ function AddItemModalContent({
               </div>
             </div>
 
-            {/* Procurement Type (SRS Page 12) */}
-            <div data-testid="procurement-type-group">
-              <label className="block text-xs font-semibold text-[#3B3630] mb-1.5">
-                Procurement Type
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {[
-                  "Automatic Purchase order to Supplier",
-                  "Draft PO"
-                ].map((opt) => {
-                  const active = procurementType === opt;
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      data-testid={opt === "Draft PO" ? "proc-type-draft" : "proc-type-auto"}
-                      onClick={() => setProcurementType(opt)}
-                      className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition-all cursor-pointer ${
-                        active
-                          ? "bg-[#FEF9C3] border-[#F59E0B] text-[#1E1B18] shadow-xs"
-                          : "bg-white border-[#D8CFC2] text-[#574E42] hover:border-[#1E1B18]"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={`h-3.5 w-3.5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                            active ? "border-[#B45309]" : "border-[#A69C8E]"
-                          }`}
-                        >
-                          {active && <span className="h-1.5 w-1.5 rounded-full bg-[#B45309]" />}
-                        </span>
-                        <span className="leading-snug">{opt}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+            {/* Procurement Type Dropdown + Always-Visible Linked Supplier Name */}
+            <div data-testid="procurement-type-group" className="space-y-3">
+              <div>
+                <label htmlFor="hybrid-procurement-type" className="block text-xs font-semibold text-[#3B3630] mb-1">
+                  Procurement Type
+                </label>
+                <SearchableSelect
+                  id="hybrid-procurement-type"
+                  data-testid="hybrid-procurement-type"
+                  value={procurementType}
+                  onChange={(e) => setProcurementType(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold text-[#1E1B18]"
+                >
+                  <option value="Automatic Purchasing">Automatic Purchasing</option>
+                  <option value="Draft Purchasing (Draft PO)">Draft Purchasing (Draft PO)</option>
+                </SearchableSelect>
               </div>
-            </div>
 
-            {/* Conditional Supplier Name with Search Option (ONLY when Automatic PO is selected) */}
-            {procurementType === "Automatic Purchase order to Supplier" && (
               <div
                 data-testid="conditional-supplier-box"
-                className="rounded-xl border border-[#F59E0B]/50 bg-[#FEF9C3]/35 p-3 space-y-2"
+                className="rounded-xl border border-[#E7E0D5] bg-[#FAF6EC]/70 p-3 space-y-2"
               >
-                <label htmlFor="material-supplier-search" className="block text-xs font-bold text-[#1E1B18]">
-                  Supplier Name (Search Saved Suppliers)
+                <label htmlFor="material-supplier-select" className="block text-xs font-bold text-[#1E1B18]">
+                  Supplier Name (Linked Supplier Record)
                 </label>
-                <input
-                  id="material-supplier-search"
+                <SearchableSelect
+                  id="material-supplier-select"
                   data-testid="material-supplier-search"
-                  type="text"
-                  value={supplierSearch}
-                  onChange={(e) => {
-                    setSupplierSearch(e.target.value);
-                    const q = e.target.value.trim().toLowerCase();
-                    const firstMatch = suppliers.find(
-                      (s) =>
-                        s.name.toLowerCase().includes(q) ||
-                        (s.category || "").toLowerCase().includes(q)
-                    );
-                    if (firstMatch) setSupplierId(firstMatch.id);
-                  }}
-                  placeholder="Search saved suppliers by name or category..."
-                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs text-[#1E1B18]"
-                />
-                <div className="max-h-28 overflow-y-auto rounded-lg border border-[#E7E0D5] bg-white divide-y divide-[#F3EEE6]">
-                  {filteredSuppliers.length === 0 ? (
-                    <p className="px-3 py-2 text-[11px] text-[#786F63]">
-                      No saved supplier matches "{supplierSearch}".
-                    </p>
+                  value={selectedSupplier?.id || supplierId}
+                  onChange={(e) => setSupplierId(e.target.value)}
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold text-[#1E1B18]"
+                >
+                  {suppliers.length === 0 ? (
+                    <option value="">No suppliers saved yet</option>
                   ) : (
-                    filteredSuppliers.map((s) => {
-                      const picked = (selectedSupplier?.id || supplierId) === s.id;
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => {
-                            setSupplierId(s.id);
-                            setSupplierSearch(s.name);
-                          }}
-                          className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between cursor-pointer ${
-                            picked ? "bg-[#FEF9C3] font-bold text-[#1E1B18]" : "hover:bg-[#FAF6EC] text-[#574E42]"
-                          }`}
-                        >
-                          <span className="truncate">{s.name}</span>
-                          <span className="text-[10px] text-[#786F63] shrink-0 ml-2">{s.category}</span>
-                        </button>
-                      );
-                    })
+                    suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.id} · {s.category || "Supplier"})
+                      </option>
+                    ))
                   )}
-                </div>
-                {selectedSupplier && (
-                  <p className="text-[11px] text-[#15803D] font-semibold">
-                    Selected Supplier: {selectedSupplier.name} ({selectedSupplier.leadTime})
-                  </p>
-                )}
+                </SearchableSelect>
+                <p
+                  className={`text-[11px] font-medium leading-snug ${
+                    procurementType === "Automatic Purchasing" ? "text-[#15803D]" : "text-[#92400E]"
+                  }`}
+                >
+                  {procurementType === "Automatic Purchasing"
+                    ? `Auto-PO will generate and dispatch via WhatsApp / Email to ${selectedSupplier?.name || "selected supplier"} when stock hits ${reorderLevel || 0} ${stockUnit}.`
+                    : `Draft PO will be created for ${selectedSupplier?.name || "selected supplier"} when stock hits ${reorderLevel || 0} ${stockUnit} (not sent automatically).`}
+                </p>
               </div>
-            )}
+            </div>
           </div>}
 
         <button
@@ -1183,7 +1127,7 @@ function AddSupplierModalContent({
             <label htmlFor="sup-cat" className="block text-xs font-semibold text-[#3B3630] mb-1">
               Category
             </label>
-            <select
+            <SearchableSelect
     id="sup-cat"
     value={category}
     onChange={(e) => setCategory(e.target.value)}
@@ -1194,7 +1138,7 @@ function AddSupplierModalContent({
               <option value="Dry Goods / Maida">Dry Goods / Maida</option>
               <option value="Dairy & Sauces">Dairy &amp; Sauces</option>
               <option value="Beverages">Beverages</option>
-            </select>
+            </SearchableSelect>
           </div>
           <div>
             <label htmlFor="sup-contact" className="block text-xs font-semibold text-[#3B3630] mb-1">
@@ -1270,7 +1214,7 @@ function LogWastageModalContent({
   return <div>
       <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-[#E7E0D5]">
         <div>
-          <h2 className="font-display text-lg font-bold text-red-800">Log Kitchen Wastage</h2>
+          <h2 className="font-display text-lg font-bold text-[#B91C1C]">Log Kitchen Wastage</h2>
           <p className="text-xs text-[#6B6359]">
             Deducts spoiled stock immediately; hitting 0 auto-pauses linked website dishes
           </p>
@@ -1297,7 +1241,7 @@ function LogWastageModalContent({
           <label htmlFor="waste-material" className="block text-xs font-semibold text-[#3B3630] mb-1">
             Ingredient
           </label>
-          <select
+          <SearchableSelect
     id="waste-material"
     value={itemId}
     onChange={(e) => setItemId(e.target.value)}
@@ -1306,7 +1250,7 @@ function LogWastageModalContent({
             {inventory.map((i) => <option key={i.id} value={i.id}>
                 {i.name} ({formatStockQuantity(i.currentStock, i.unit)} available)
               </option>)}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -1328,7 +1272,7 @@ function LogWastageModalContent({
             {selected && <button
     type="button"
     onClick={() => setQty(String(selected.currentStock))}
-    className="w-full rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-700 hover:bg-red-100 cursor-pointer"
+    className="w-full rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-[#B91C1C] hover:bg-red-50 cursor-pointer"
   >
                 Zero Out ({formatStockQuantity(selected.currentStock, selected.unit)})
               </button>}
@@ -1350,7 +1294,7 @@ function LogWastageModalContent({
 
         <button
     type="submit"
-    className="w-full rounded-xl bg-red-600 py-3 text-sm font-bold text-white hover:bg-red-700 cursor-pointer"
+    className="w-full rounded-xl bg-red-600 py-3 text-sm font-bold text-white hover:bg-red-600 cursor-pointer"
   >
           Deduct Wastage from Inventory
         </button>

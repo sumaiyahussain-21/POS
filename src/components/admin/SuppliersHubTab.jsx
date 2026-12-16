@@ -17,6 +17,7 @@ import {
   formatPKR,
   isLowStock
 } from "../../utils/storeLogic";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 const CATEGORY_ORDER = [
   "Poultry & Meats",
@@ -207,15 +208,15 @@ function SuppliersHubTab({
           data-testid="supplier-csv-feedback"
           className={`rounded-2xl border px-4 py-3 text-xs flex items-start justify-between gap-3 ${
             csvFeedback.tone === "error"
-              ? "bg-red-50 border-red-200 text-red-800"
-              : "bg-emerald-50 border-emerald-200 text-emerald-900"
+              ? "bg-red-50 border-red-200 text-[#B91C1C]"
+              : "bg-[#DCFCE7] border-emerald-200 text-[#15803D]"
           }`}
         >
           <div className="flex items-start gap-2.5 min-w-0">
             {csvFeedback.tone === "error" ? (
-              <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+              <AlertCircle className="h-4 w-4 text-[#B91C1C] shrink-0 mt-0.5" />
             ) : (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="h-4 w-4 text-[#15803D] shrink-0 mt-0.5" />
             )}
             <div className="space-y-1">
               <p className="font-bold">{csvFeedback.title}</p>
@@ -257,7 +258,7 @@ function SuppliersHubTab({
           >
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Supplier</label>
-              <select
+              <SearchableSelect
                 value={mapSupplierId}
                 onChange={(e) => setMapSupplierId(e.target.value)}
                 className="w-full rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
@@ -267,11 +268,11 @@ function SuppliersHubTab({
                     {s.name}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Raw Material</label>
-              <select
+              <SearchableSelect
                 value={mapInvId}
                 onChange={(e) => setMapInvId(e.target.value)}
                 className="w-full rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
@@ -281,7 +282,7 @@ function SuppliersHubTab({
                     {i.name} ({i.unit})
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Contract Rate (PKR)</label>
@@ -357,7 +358,7 @@ function SuppliersHubTab({
                         type="button"
                         onClick={() => onTogglePreferredMapping?.(m.id)}
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold cursor-pointer ${
-                          m.preferred ? "bg-[#FEF9C3] text-[#92400E]" : "bg-gray-100 text-gray-600"
+                          m.preferred ? "bg-[#FEF9C3] text-[#B45309]" : "bg-gray-100 text-gray-600"
                         }`}
                       >
                         <Star className="h-3 w-3" />
@@ -369,7 +370,7 @@ function SuppliersHubTab({
                         <button
                           type="button"
                           onClick={() => onDeleteSupplierMapping(m.id)}
-                          className="text-[#8C8275] hover:text-red-600 cursor-pointer"
+                          className="text-[#8C8275] hover:text-[#B91C1C] cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5 inline" />
                         </button>
@@ -420,7 +421,7 @@ function SuppliersHubTab({
                       data-focused={isFocused ? "true" : "false"}
                       className={`rounded-2xl bg-white border p-5 flex flex-col justify-between gap-4 transition-all ${
                         isFocused
-                          ? "border-[#D97706] ring-2 ring-[#F59E0B] bg-[#FFFDF5] shadow-md"
+                          ? "border-[#F59E0B] ring-2 ring-[#F59E0B] bg-[#FFFDF5] shadow-md"
                           : "border-[#E7E0D5]"
                       }`}
                     >
@@ -443,7 +444,7 @@ function SuppliersHubTab({
                             type="button"
                             onClick={() => onDeleteSupplier(supplier.id)}
                             aria-label={`Delete supplier ${supplier.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8C8275] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8C8275] hover:bg-red-50 hover:text-[#B91C1C] transition-colors cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
@@ -460,7 +461,7 @@ function SuppliersHubTab({
                               {linkedInventory.map((i) => i.name).join(", ")}
                             </span>
                             {lowItems.length > 0 && (
-                              <span className="ml-2 font-bold text-red-600">
+                              <span className="ml-2 font-bold text-[#B91C1C]">
                                 ({lowItems.length} low stock!)
                               </span>
                             )}
@@ -472,7 +473,7 @@ function SuppliersHubTab({
                         <a
                           href={callHref}
                           aria-label={`Call ${supplier.name}`}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#1D4ED8] whitespace-nowrap"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E1B18] px-3.5 py-2.5 text-xs font-bold text-[#FDE047] transition-colors hover:bg-[#332E29] whitespace-nowrap"
                         >
                           <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>1-Click Call</span>

@@ -270,7 +270,7 @@ function CustomerWebsite({
                   placeholder="Search burgers, deals..."
                   aria-label="Search menu items"
                   data-testid="navbar-search-input"
-                  className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-8.5 pr-8 py-2 text-xs text-[#1E1B18] placeholder:text-[#8A8073] focus:border-[#D99116] focus:outline-none transition-colors"
+                  className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-8.5 pr-8 py-2 text-xs text-[#1E1B18] placeholder:text-[#8A8073] focus:border-[#F59E0B] focus:outline-none transition-colors"
                 />
                 {searchQuery && (
                   <button
@@ -392,11 +392,11 @@ function CustomerWebsite({
               aria-label={`Open bucket cart, ${cartCount} items`}
               className="inline-flex items-center gap-2 rounded-xl bg-[#1E1B18] px-3.5 py-2 text-sm font-semibold text-[#F7F4EF] transition-all duration-200 hover:bg-[#332E29] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B]"
             >
-              <ShoppingBag className="h-4 w-4 text-[#FDE047] shrink-0" aria-hidden="true" />
+              <ShoppingBag className="h-4 w-4 text-[#D97706] shrink-0" aria-hidden="true" />
               <span>Bucket</span>
               <span
                 data-testid="header-cart-count"
-                className="inline-flex min-w-[22px] items-center justify-center rounded-md bg-[#FDE047] px-1.5 py-0.5 text-xs font-mono tabular-nums font-bold text-[#1E1B18]"
+                className="inline-flex min-w-[22px] items-center justify-center rounded-md bg-[#1E1B18] px-1.5 py-0.5 text-xs font-mono tabular-nums font-bold text-[#FDE047]"
               >
                 {cartCount}
               </span>
@@ -420,7 +420,7 @@ function CustomerWebsite({
                 aria-label="Search menu items mobile"
                 data-testid="mobile-navbar-search-input"
                 autoFocus
-                className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-9 pr-9 py-2 text-xs text-[#1E1B18] placeholder:text-[#8A8073] focus:border-[#D99116] focus:outline-none"
+                className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-9 pr-9 py-2 text-xs text-[#1E1B18] placeholder:text-[#8A8073] focus:border-[#F59E0B] focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -477,7 +477,7 @@ function CustomerWebsite({
                   <div
                     className={`flex h-10 w-10 items-center justify-center rounded-xl border shrink-0 ${
                       isTrackedCancelled
-                        ? "bg-red-50 text-red-600 border-red-200"
+                        ? "bg-red-50 text-[#B91C1C] border-red-200"
                         : "bg-[#FEF9C3] text-[#B45309] border-[#F59E0B]/30"
                     }`}
                   >
@@ -496,7 +496,7 @@ function CustomerWebsite({
                         <span
                           className={`font-mono text-xs font-bold px-2 py-0.5 rounded-md ${
                             isTrackedCancelled
-                              ? "bg-red-100 text-red-700"
+                              ? "bg-red-50 text-[#B91C1C]"
                               : "text-[#B45309] bg-[#FEF9C3]"
                           }`}
                         >
@@ -527,7 +527,7 @@ function CustomerWebsite({
                         setTrackerCancelReason(CUSTOMER_CANCEL_REASONS[0]);
                         setTrackerCancelError("");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 hover:border-red-400 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-[#B91C1C] hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
                     >
                       <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Cancel Order</span>
@@ -584,7 +584,7 @@ function CustomerWebsite({
                           isSelected
                             ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]"
                             : ord.status === "Cancelled"
-                            ? "bg-red-50 text-red-700 border-red-200 hover:border-red-400"
+                            ? "bg-red-50 text-[#B91C1C] border-red-200 hover:border-red-200"
                             : "bg-[#FAF6EC] text-[#574E42] border-[#E7E0D5] hover:border-[#1E1B18]"
                         }`}
                       >
@@ -599,7 +599,7 @@ function CustomerWebsite({
               {isConfirmingThisOrder && (
                 <div className="mt-3 rounded-xl border border-red-200 bg-red-50/90 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="space-y-2">
-                    <p className="text-xs font-bold text-red-900">
+                    <p className="text-xs font-bold text-[#B91C1C]">
                       Cancel Order #{trackedOrder.orderNumber}? Select a reason:
                     </p>
                     <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Order cancellation reason">
@@ -612,8 +612,8 @@ function CustomerWebsite({
                             onClick={() => setTrackerCancelReason(reason)}
                             className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
                               active
-                                ? "bg-red-600 text-white border-red-600"
-                                : "bg-white text-[#574E42] border-red-200 hover:border-red-400"
+                                ? "bg-red-600 text-white border-red-200"
+                                : "bg-white text-[#574E42] border-red-200 hover:border-red-200"
                             }`}
                           >
                             {reason}
@@ -622,14 +622,14 @@ function CustomerWebsite({
                       })}
                     </div>
                     {trackerCancelError && (
-                      <p className="text-[11px] font-semibold text-red-700">{trackerCancelError}</p>
+                      <p className="text-[11px] font-semibold text-[#B91C1C]">{trackerCancelError}</p>
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={handleConfirmTrackerCancel}
-                      className="rounded-xl bg-red-600 hover:bg-red-700 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                      className="rounded-xl bg-red-600 hover:bg-red-600 px-4 py-2 text-xs font-bold text-white cursor-pointer"
                     >
                       Confirm Cancellation
                     </button>
@@ -650,14 +650,14 @@ function CustomerWebsite({
               {trackedOrder && (
                 isTrackedCancelled ? (
                   <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 text-red-900">
-                      <XCircle className="h-4 w-4 text-red-600 shrink-0" aria-hidden="true" />
+                    <div className="flex items-center gap-2 text-[#B91C1C]">
+                      <XCircle className="h-4 w-4 text-[#B91C1C] shrink-0" aria-hidden="true" />
                       <span>
                         <strong>Order Cancelled</strong> by {trackedOrder.cancelledBy || "Customer"} · Reason:{" "}
                         <strong>{trackedOrder.cancelReason || "Changed my mind"}</strong>
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] font-semibold text-red-700">
+                    <span className="font-mono text-[11px] font-semibold text-[#B91C1C]">
                       {trackedOrder.cancelledAt ? formatRelativeTime(trackedOrder.cancelledAt) : "Just now"} · Synced to Kitchen &amp; Admin
                     </span>
                   </div>
@@ -674,7 +674,7 @@ function CustomerWebsite({
                               active
                                 ? "bg-[#1E1B18] border-[#1E1B18] text-[#FDE047] font-bold"
                                 : done
-                                ? "bg-[#ECFDF5] border-[#25D366]/40 text-[#14532D] font-semibold"
+                                ? "bg-[#DCFCE7] border-[#25D366]/40 text-[#15803D] font-semibold"
                                 : "bg-[#FAF6EC] border-[#E7E0D5] text-[#8C8275]"
                             }`}
                           >
@@ -682,7 +682,7 @@ function CustomerWebsite({
                               <CheckCircle2
                                 className={`h-3.5 w-3.5 shrink-0 ${
                                   active
-                                    ? "text-[#FDE047]"
+                                    ? "text-[#D97706]"
                                     : done
                                     ? "text-[#15803D]"
                                     : "text-[#C4BCB0]"
@@ -726,7 +726,7 @@ function CustomerWebsite({
                       aria-pressed={fulfillmentType === "Delivery"}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                         fulfillmentType === "Delivery"
-                          ? "bg-[#FDE047] text-[#1E1B18] shadow-xs"
+                          ? "bg-[#1E1B18] text-[#FDE047] shadow-xs"
                           : "text-[#574E42] hover:text-[#1E1B18]"
                       }`}
                     >
@@ -739,7 +739,7 @@ function CustomerWebsite({
                       aria-pressed={fulfillmentType === "Pickup"}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                         fulfillmentType === "Pickup"
-                          ? "bg-[#FDE047] text-[#1E1B18] shadow-xs"
+                          ? "bg-[#1E1B18] text-[#FDE047] shadow-xs"
                           : "text-[#574E42] hover:text-[#1E1B18]"
                       }`}
                     >
@@ -782,7 +782,7 @@ function CustomerWebsite({
                 {featuredBoxDeal && (
                   <div className="mb-7 rounded-2xl bg-[#FEF9C3]/80 border border-[#F59E0B]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <p className="text-xs font-bold text-[#92400E]">Featured Deal Today</p>
+                      <p className="text-xs font-bold text-[#B45309]">Featured Deal Today</p>
                       <p className="font-display text-base font-bold text-[#1E1B18] mt-0.5">
                         {featuredBoxDeal.name} ·{" "}
                         <span className="font-mono tabular-nums">
@@ -1062,7 +1062,7 @@ function CustomerWebsite({
                       </p>
 
                       {!availability.available && (
-                        <p className="mt-2.5 text-xs font-semibold text-red-600">
+                        <p className="mt-2.5 text-xs font-semibold text-[#B91C1C]">
                           Kitchen out of: {availability.missingIngredients.join(", ")}
                         </p>
                       )}
@@ -1198,12 +1198,12 @@ function CustomerWebsite({
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -bottom-24 -left-20 h-72 w-72 rounded-full bg-[#FDE047]/10 blur-3xl"
+              className="pointer-events-none absolute -bottom-24 -left-20 h-72 w-72 rounded-full bg-[#F59E0B]/10 blur-3xl"
             />
 
             <div className="relative grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-10 p-7 sm:p-10 lg:p-12">
               <div className="lg:col-span-7 flex flex-col">
-                <p className="text-xs font-semibold text-[#FDE047] tracking-wide mb-3">
+                <p className="text-xs font-semibold text-[#D97706] tracking-wide mb-3">
                   Gulberg III Kitchen · Open Daily 11:00 AM – 2:00 AM
                 </p>
                 <h2
@@ -1246,7 +1246,7 @@ function CustomerWebsite({
 
                   <a
                     href="tel:+923152959428"
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-3.5 text-sm font-bold text-white transition-all duration-200 hover:bg-[#1D4ED8] hover:-translate-y-0.5 whitespace-nowrap shrink-0 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#1E1B18] px-5 py-3.5 text-sm font-bold text-[#FDE047] transition-all duration-200 hover:bg-[#332E29] hover:-translate-y-0.5 whitespace-nowrap shrink-0 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
                   >
                     <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Call Kitchen</span>
@@ -1276,7 +1276,7 @@ function CustomerWebsite({
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#1E1B18]/95 via-[#1E1B18]/55 to-transparent" />
                   <div className="absolute inset-x-4 bottom-4 flex items-end justify-between gap-3">
                     <div>
-                      <p className="text-[11px] font-semibold text-[#FDE047]">
+                      <p className="text-[11px] font-semibold text-[#D97706]">
                         Most Ordered Group Feast · Save PKR 340
                       </p>
                       <p className="font-display text-base font-bold text-white leading-tight mt-0.5">
@@ -1293,7 +1293,7 @@ function CustomerWebsite({
                         onClick={() => onAddToCart(familyBucketDeal)}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                           familyBucketAvail.available
-                            ? "bg-[#FDE047] text-[#1E1B18] hover:bg-[#F59E0B] cursor-pointer"
+                            ? "bg-[#1E1B18] text-[#1E1B18] hover:bg-[#F59E0B] cursor-pointer"
                             : "bg-white/15 text-white/50 cursor-not-allowed"
                         }`}
                       >
@@ -1357,7 +1357,7 @@ function CustomerWebsite({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleModifierId(mod.id)}
-                        className="h-4 w-4 accent-[#D99116]"
+                        className="h-4 w-4 accent-[#1E1B18]"
                       />
                       <div>
                         <p className="text-sm font-semibold text-[#1E1B18]">{mod.name}</p>
@@ -1400,13 +1400,13 @@ function CustomerWebsite({
             className="pointer-events-auto inline-flex items-center gap-4 rounded-2xl bg-[#1E1B18] px-5 py-3 text-sm font-semibold text-[#F7F4EF] shadow-xl border border-white/15 transition-colors hover:bg-[#332E29] cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <ShoppingBag className="h-4 w-4 text-[#FDE047] shrink-0" aria-hidden="true" />
+              <ShoppingBag className="h-4 w-4 text-[#D97706] shrink-0" aria-hidden="true" />
               <span className="font-mono tabular-nums">
                 {cartCount} {cartCount === 1 ? "item" : "items"}
               </span>
             </span>
             <span className="text-white/30">|</span>
-            <span className="font-mono tabular-nums text-[#FDE047] font-bold">
+            <span className="font-mono tabular-nums text-[#D97706] font-bold">
               {formatPKR(cartSubtotal)}
             </span>
             <span className="inline-flex items-center gap-1 text-xs font-bold text-white">

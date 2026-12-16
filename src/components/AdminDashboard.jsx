@@ -162,6 +162,9 @@ function AdminDashboard({
   onDismissAlert,
   // New Master Enhancement Handlers
   onCreateNewRecipe,
+  onImportRecipesRows,
+  onImportSalesOrdersRows,
+  onImportJournalEntries,
   onImportSuppliersCsv,
   onAddMaterialEntry,
   onImportMaterialsCsvFile,
@@ -464,7 +467,7 @@ function AdminDashboard({
                       data-testid={`nav-${item.id}`}
                       aria-current={isActive ? "page" : undefined}
                       onClick={() => handleSelectNavItem(item, group.key)}
-                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[12.5px] font-semibold transition-all duration-150 cursor-pointer ${
+                      className={`group w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[12.5px] font-semibold transition-all duration-150 cursor-pointer ${
                         isActive
                           ? "bg-[#1E1B18] text-[#FDE047] shadow-xs"
                           : allowed
@@ -474,8 +477,12 @@ function AdminDashboard({
                     >
                       <span className="inline-flex items-center gap-2.5 min-w-0">
                         <Icon
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            isActive ? "text-[#FDE047]" : "text-[#6D6252]"
+                          className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                            isActive
+                              ? "text-[#FDE047]"
+                              : allowed
+                                ? "text-[#6D6252] group-hover:text-[#1E1B18]"
+                                : "text-[#9A9081]"
                           }`}
                           aria-hidden="true"
                         />
@@ -485,7 +492,7 @@ function AdminDashboard({
                         <span
                           className={`rounded-md px-1.5 py-0.5 font-mono tabular-nums text-[10px] font-bold shrink-0 ${
                             isActive
-                              ? "bg-[#FDE047]/20 text-[#FDE047]"
+                              ? "bg-[#FDE047]/15 text-[#FDE047]"
                               : "bg-white/90 border border-[#E2D8C7] text-[#1E1B18]"
                           }`}
                         >
@@ -535,7 +542,7 @@ function AdminDashboard({
               setShowPinSwitcher(true);
             }}
             title="Switch Staff via PIN"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#FEF9C3] text-[#92400E] hover:bg-[#FDE047] cursor-pointer"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#FEF9C3] text-[#B45309] hover:bg-[#FAF6EC] cursor-pointer"
           >
             <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -640,7 +647,7 @@ function AdminDashboard({
           <div className="max-w-[1220px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <form
               onSubmit={handleCommandSubmit}
-              className="flex-1 max-w-[560px] flex items-center gap-2 rounded-full bg-[#ECE6D9] border border-[#DDD4C1] pl-4 pr-1.5 py-1.5 focus-within:border-[#D99116] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#FDE047]/60 transition-all"
+              className="flex-1 max-w-[560px] flex items-center gap-2 rounded-full bg-[#ECE6D9] border border-[#DDD4C1] pl-4 pr-1.5 py-1.5 focus-within:border-[#F59E0B] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#FDE047]/60 transition-all"
             >
               <Search className="h-4 w-4 text-[#786E5E] shrink-0" aria-hidden="true" />
               <input
@@ -666,7 +673,7 @@ function AdminDashboard({
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-full cursor-pointer shrink-0 ${
                   isListening
                     ? "bg-red-600 text-white animate-low-stock-pulse"
-                    : "bg-[#E1D8C5] text-[#4B4338] hover:bg-[#FDE047] hover:text-[#1E1B18]"
+                    : "bg-[#E1D8C5] text-[#4B4338] hover:bg-[#1E1B18] hover:text-[#FDE047]"
                 }`}
               >
                 {isListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -721,12 +728,12 @@ function AdminDashboard({
           {(isListening || unsupportedMessage || voiceUi.status !== "idle") && (
             <div className="max-w-[1220px] mt-2.5">
               {isListening && (
-                <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-700">
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs font-semibold text-[#B91C1C]">
                   Listening via browser microphone... speak your command for Chef BiteFlow Voice Agent.
                 </div>
               )}
               {unsupportedMessage && !isListening && (
-                <div className="rounded-xl bg-[#FEF9C3] border border-[#F59E0B]/40 px-3.5 py-2 text-xs text-[#92400E]">
+                <div className="rounded-xl bg-[#FEF9C3] border border-[#F59E0B]/40 px-3.5 py-2 text-xs text-[#B45309]">
                   {unsupportedMessage}
                 </div>
               )}
@@ -735,17 +742,17 @@ function AdminDashboard({
                   data-testid="gemini-voice-banner"
                   className={`mt-1.5 rounded-xl border px-3.5 py-2.5 text-xs flex items-start justify-between gap-3 ${
                     voiceUi.status === "error"
-                      ? "bg-red-50 border-red-200 text-red-800"
+                      ? "bg-red-50 border-red-200 text-[#B91C1C]"
                       : "bg-white border-[#E7E0D5] text-[#1E1B18] shadow-xs"
                   }`}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
                     {voiceUi.status === "thinking" ? (
-                      <Loader2 className="h-4 w-4 text-[#D99116] animate-spin shrink-0 mt-0.5" />
+                      <Loader2 className="h-4 w-4 text-[#B45309] animate-spin shrink-0 mt-0.5" />
                     ) : voiceUi.status === "error" ? (
-                      <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                      <AlertCircle className="h-4 w-4 text-[#B91C1C] shrink-0 mt-0.5" />
                     ) : (
-                      <Sparkles className="h-4 w-4 text-[#D99116] shrink-0 mt-0.5" />
+                      <Sparkles className="h-4 w-4 text-[#B45309] shrink-0 mt-0.5" />
                     )}
                     <div className="min-w-0">
                       <p className="font-bold">
@@ -756,7 +763,7 @@ function AdminDashboard({
                           : "Chef BiteFlow Voice Agent"}
                       </p>
                       {voiceUi.replyText && <p className="mt-0.5 text-[#4B4338] leading-snug">{voiceUi.replyText}</p>}
-                      {voiceUi.error && <p className="mt-0.5 text-red-700 leading-snug">{voiceUi.error}</p>}
+                      {voiceUi.error && <p className="mt-0.5 text-[#B91C1C] leading-snug">{voiceUi.error}</p>}
                     </div>
                   </div>
                   <button
@@ -841,6 +848,7 @@ function AdminDashboard({
                   onDeleteOrder={onDeleteOrder}
                   onRecordInvoicePayment={onRecordInvoicePayment}
                   onCreateSalesInvoiceFromOrder={onCreateSalesInvoiceFromOrder}
+                  onImportSalesOrdersRows={onImportSalesOrdersRows}
                   onInspectOrderDeduction={onInspectOrderDeduction}
                   onNavigateToInvoices={() => onSelectTab("sales-invoices")}
                   onCloseShiftZReport={onCloseShiftZReport}
@@ -901,6 +909,7 @@ function AdminDashboard({
                   erp={erp}
                   onOpenAddMenuModal={() => onOpenModal("add-item")}
                   onCreateNewRecipe={onCreateNewRecipe}
+                  onImportRecipesRows={onImportRecipesRows}
                   onUpdateRecipe={onUpdateRecipe}
                   onUpdateMenuPrice={onUpdateMenuPrice}
                   onDeleteMenuItem={onDeleteMenuItem}
@@ -1040,6 +1049,7 @@ function AdminDashboard({
                   onAddExpense={onAddExpense}
                   onAddPettyCashEntry={onAddPettyCashEntry}
                   onImportMaterialsCsv={onImportMaterialsCsv}
+                  onImportJournalEntries={onImportJournalEntries}
                 />
               )}
 
@@ -1107,7 +1117,7 @@ function AdminDashboard({
                 placeholder="Enter 4-digit PIN (e.g. 1111)"
                 className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3.5 py-2.5 text-center font-mono text-lg font-bold tracking-widest"
               />
-              {pinErr && <p className="text-xs font-semibold text-red-600">{pinErr}</p>}
+              {pinErr && <p className="text-xs font-semibold text-[#B91C1C]">{pinErr}</p>}
               <button
                 type="submit"
                 className="w-full rounded-xl bg-[#1E1B18] py-2.5 text-xs font-bold text-[#FDE047] cursor-pointer"

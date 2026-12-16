@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Clock,
@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { computeFinancialPnl, parseAndValidateCsv } from "../../utils/erpLogic";
 import { formatPKR } from "../../utils/storeLogic";
-import { downloadStyledExcelSheet } from "../../utils/excelExport";
+import { downloadStyledExcelSheet, readSpreadsheetFileAsRows, rowsToCsvText } from "../../utils/excelExport";
+import { SearchableSelect } from "../ui/SearchableSelect";
 const SAMPLE_CSV = `sku,name,stock,unit,reorderLevel,unitCost
 RM-008,Spicy Crispy Wings,24,kg,10,690
 RM-009,Smoky Garlic Mayo,16,bottles,6,430
@@ -40,6 +41,7 @@ function FinanceBiImportTab({
   const [csvFilename, setCsvFilename] = useState("biteflow_new_materials.csv");
   const [dupPolicy, setDupPolicy] = useState("Update");
   const [importFeedback, setImportFeedback] = useState(null);
+  const biFileInputRef = useRef(null);
   const pnl = computeFinancialPnl(orders, menu, inventory, erp);
   const handleExpenseSubmit = (e) => {
     e.preventDefault();
@@ -177,7 +179,7 @@ function FinanceBiImportTab({
     }
   ].map((card) => <div
     key={card.label}
-    className={`rounded-2xl border p-4 ${card.tone === "dark" ? "bg-[#1E1B18] border-[#1E1B18] text-white" : card.tone === "red" ? "bg-red-50 border-red-200 text-red-900" : card.tone === "green" ? "bg-[#ECFDF5] border-[#25D366]/40 text-[#14532D]" : card.tone === "amber" ? "bg-[#FEF5D4] border-[#E8CB7D] text-[#1E1B18]" : "bg-white border-[#E7E0D5] text-[#1E1B18]"}`}
+    className={`rounded-2xl border p-4 ${card.tone === "dark" ? "bg-[#1E1B18] border-[#1E1B18] text-[#FDE047]" : card.tone === "red" ? "bg-red-50 border-red-200 text-[#B91C1C]" : card.tone === "green" ? "bg-[#DCFCE7] border-[#25D366]/40 text-[#15803D]" : card.tone === "amber" ? "bg-[#FEF9C3] border-[#E8CB7D] text-[#1E1B18]" : "bg-white border-[#E7E0D5] text-[#1E1B18]"}`}
   >
                 <p className="text-[11px] font-semibold opacity-80">{card.label}</p>
                 <p className="mt-1.5 font-mono tabular-nums text-lg font-extrabold">
@@ -272,7 +274,7 @@ function FinanceBiImportTab({
                       <span className="font-mono text-xs font-bold text-[#785A28]">
                         {exp.expenseNumber}
                       </span>
-                      <span className="rounded-full bg-[#FEF9C3] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                      <span className="rounded-full bg-[#FEF9C3] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
                         {exp.category}
                       </span>
                       <span className="font-bold text-[#1E1B18]">{exp.vendor}</span>
@@ -293,12 +295,12 @@ function FinanceBiImportTab({
     className="xl:col-span-4 rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-3.5 h-fit"
   >
             <h3 className="font-display text-base font-bold text-[#1E1B18] flex items-center gap-2">
-              <Receipt className="h-4 w-4 text-[#D99116]" aria-hidden="true" />
+              <Receipt className="h-4 w-4 text-[#B45309]" aria-hidden="true" />
               <span>Log Operating Expense</span>
             </h3>
             <div>
               <label className="block text-xs font-semibold text-[#574E42] mb-1">Category</label>
-              <select
+              <SearchableSelect
     value={expCategory}
     onChange={(e) => setExpCategory(e.target.value)}
     className="w-full rounded-xl border border-[#DDD5C7] bg-white px-3 py-2 text-sm"
@@ -315,7 +317,7 @@ function FinanceBiImportTab({
   ].map((cat) => <option key={cat} value={cat}>
                     {cat}
                   </option>)}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#574E42] mb-1">
@@ -344,7 +346,7 @@ function FinanceBiImportTab({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#574E42] mb-1">Method</label>
-                <select
+                <SearchableSelect
     value={expMethod}
     onChange={(e) => setExpMethod(e.target.value)}
     className="w-full rounded-xl border border-[#DDD5C7] bg-white px-3 py-2 text-sm"
@@ -352,7 +354,7 @@ function FinanceBiImportTab({
                   <option value="Bank Transfer">Bank Transfer</option>
                   <option value="Cash">Cash</option>
                   <option value="Digital Payment">Digital Payment</option>
-                </select>
+                </SearchableSelect>
               </div>
             </div>
             <div>
@@ -384,7 +386,7 @@ function FinanceBiImportTab({
           <section className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
             <div className="px-5 py-4 border-b border-[#EFE9DF] flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-[#1E1B18] flex items-center gap-2">
-                <Clock className="h-4 w-4 text-[#D99116]" aria-hidden="true" />
+                <Clock className="h-4 w-4 text-[#B45309]" aria-hidden="true" />
                 <span>Staff Shifts &amp; Live Attendance</span>
               </h2>
             </div>
@@ -423,7 +425,7 @@ function FinanceBiImportTab({
           <section className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
             <div className="px-5 py-4 border-b border-[#EFE9DF]">
               <h2 className="font-display text-base font-bold text-[#1E1B18] flex items-center gap-2">
-                <HeartHandshake className="h-4 w-4 text-[#25D366]" aria-hidden="true" />
+                <HeartHandshake className="h-4 w-4 text-[#15803D]" aria-hidden="true" />
                 <span>CRM Customers &amp; Loyalty Tiers</span>
               </h2>
             </div>
@@ -436,7 +438,7 @@ function FinanceBiImportTab({
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-bold text-[#1E1B18]">{cust.name}</p>
                       <span
-    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cust.tier === "Gold" ? "bg-[#FEF9C3] text-[#92400E]" : cust.tier === "Silver" ? "bg-slate-200 text-slate-800" : "bg-orange-100 text-orange-800"}`}
+    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cust.tier === "Gold" ? "bg-[#FEF9C3] text-[#B45309]" : cust.tier === "Silver" ? "bg-slate-200 text-slate-800" : "bg-[#FAF8F4] text-[#574E42]"}`}
   >
                         {cust.tier}
                       </span>
@@ -469,7 +471,7 @@ function FinanceBiImportTab({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-bold text-[#1E1B18] flex items-center gap-2">
-                  <Upload className="h-4 w-4 text-[#D99116]" aria-hidden="true" />
+                  <Upload className="h-4 w-4 text-[#B45309]" aria-hidden="true" />
                   <span>Excel / CSV Raw Materials Bulk Import</span>
                 </h2>
                 <p className="text-xs text-[#6B6359]">
@@ -494,7 +496,7 @@ function FinanceBiImportTab({
                 <label className="block text-xs font-semibold text-[#574E42] mb-1">
                   Duplicate SKU Policy
                 </label>
-                <select
+                <SearchableSelect
     value={dupPolicy}
     onChange={(e) => setDupPolicy(e.target.value)}
     className="w-full rounded-xl border border-[#DDD5C7] bg-white px-3 py-2 text-xs font-semibold"
@@ -502,7 +504,7 @@ function FinanceBiImportTab({
                   <option value="Update">Update existing SKUs</option>
                   <option value="Skip">Skip duplicate SKUs</option>
                   <option value="Reject">Reject duplicate rows</option>
-                </select>
+                </SearchableSelect>
               </div>
             </div>
 
@@ -520,7 +522,7 @@ function FinanceBiImportTab({
             </div>
 
             {importFeedback && <div
-    className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${importFeedback.tone === "ok" ? "bg-[#ECFDF5] border border-[#25D366]/40 text-[#15803D]" : "bg-red-50 border border-red-200 text-red-700"}`}
+    className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${importFeedback.tone === "ok" ? "bg-[#DCFCE7] border border-[#25D366]/40 text-[#15803D]" : "bg-red-50 border border-red-200 text-[#B91C1C]"}`}
   >
                 {importFeedback.message}
               </div>}
@@ -540,9 +542,49 @@ function FinanceBiImportTab({
   }
           <div className="xl:col-span-5 space-y-5">
             <section className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-3">
-              <h3 className="font-display text-base font-bold text-[#1E1B18]">
-                1-Click Styled Excel BI Report Exports
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-[#1E1B18]">
+                  1-Click Styled Excel BI Report Exports
+                </h3>
+                <input
+                  ref={biFileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls,text/csv"
+                  data-testid="bi-csv-file-input"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    const rows = await readSpreadsheetFileAsRows(file);
+                    const text = rows.length > 0 ? rowsToCsvText(rows) : await file.text();
+                    setCsvFilename(file.name);
+                    setCsvText(text);
+                    const parsed = parseAndValidateCsv(text, ["sku", "name", "stock", "unit"]);
+                    if (parsed.validRows.length > 0) {
+                      onImportMaterialsCsv(file.name, parsed.validRows, dupPolicy);
+                      setImportFeedback({
+                        tone: "ok",
+                        message: `Imported ${parsed.validRows.length} validated row(s) from ${file.name}.`
+                      });
+                    } else {
+                      setImportFeedback({
+                        tone: "err",
+                        message: parsed.errors.join(" · ") || "Could not parse uploaded CSV."
+                      });
+                    }
+                  }}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  data-testid="bi-import-csv-btn"
+                  onClick={() => biFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E1B18]/20 bg-[#FEF9C3] hover:bg-[#FDE047] px-3 py-1.5 text-xs font-bold text-[#FDE047] cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Import CSV</span>
+                </button>
+              </div>
               <div className="space-y-2">
                 <button
     type="button"

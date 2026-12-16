@@ -45,13 +45,13 @@ function InventoryDeductionModal({ report, onClose, onNavigateToSupplier }) {
 
       <div className="relative z-10 w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-white border border-[#E7E0D5] shadow-2xl overflow-hidden animate-modal-in">
         {/* Prominent Top Header */}
-        <div className="bg-[#1E1B18] text-white px-5 py-4 flex items-start justify-between gap-4 shrink-0">
+        <div className="bg-[#1E1B18] text-[#FDE047] px-5 py-4 flex items-start justify-between gap-4 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
             <div
               className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${
                 hasLowAlert
                   ? "bg-[#F59E0B] text-[#1E1B18]"
-                  : "bg-[#FDE047] text-[#1E1B18]"
+                  : "bg-[#1E1B18] text-[#FDE047]"
               }`}
             >
               {hasLowAlert ? (
@@ -77,7 +77,7 @@ function InventoryDeductionModal({ report, onClose, onNavigateToSupplier }) {
                     {report.lowBackupCount} Low Backup Alert{report.lowBackupCount === 1 ? "" : "s"}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#DCFCE7]0/20 border border-emerald-200/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
                     <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                     Backup Levels Healthy
                   </span>
@@ -135,9 +135,9 @@ function InventoryDeductionModal({ report, onClose, onNavigateToSupplier }) {
                   data-testid={`deduction-item-${mat.sku}`}
                   className={`rounded-2xl border p-4 bg-white transition-shadow ${
                     mat.isOutOfStock
-                      ? "border-red-400 ring-1 ring-red-200 bg-red-50/30"
+                      ? "border-red-200 ring-1 ring-[#FECACA] bg-red-50/30"
                       : mat.isLowBackup
-                        ? "border-amber-400 ring-1 ring-amber-200/80 bg-amber-50/25"
+                        ? "border-[#F59E0B]/40 ring-1 ring-amber-200/80 bg-[#FEF9C3]/25"
                         : "border-[#E7E0D5]"
                   }`}
                 >
@@ -156,11 +156,11 @@ function InventoryDeductionModal({ report, onClose, onNavigateToSupplier }) {
                             Out of Stock — Order Now
                           </span>
                         ) : mat.isLowBackup ? (
-                          <span className="rounded-md bg-amber-500/20 border border-amber-500/50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#92400E]">
+                          <span className="rounded-md bg-[#FEF9C3]0/20 border border-[#F59E0B]/40/50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#B45309]">
                             Low Backup — Contact Supplier
                           </span>
                         ) : (
-                          <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+                          <span className="rounded-md bg-[#DCFCE7] border border-emerald-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#15803D]">
                             In Stock
                           </span>
                         )}
@@ -173,7 +173,7 @@ function InventoryDeductionModal({ report, onClose, onNavigateToSupplier }) {
                         · Est. Backup Capacity:{" "}
                         <span
                           className={`font-mono font-bold ${
-                            mat.estimatedServingsLeft <= 10 ? "text-red-700" : "text-[#1E1B18]"
+                            mat.estimatedServingsLeft <= 10 ? "text-[#B91C1C]" : "text-[#1E1B18]"
                           }`}
                         >
                           ~{mat.estimatedServingsLeft} burger{mat.estimatedServingsLeft === 1 ? "" : "s"} / serving
@@ -185,17 +185,17 @@ function InventoryDeductionModal({ report, onClose, onNavigateToSupplier }) {
                     {/* Quantitative Deduction & Actual Remaining Metrics */}
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-1.5 text-right">
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-red-700">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-[#B91C1C]">
                           Deducted
                         </p>
-                        <p className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-red-700">
+                        <p className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-[#B91C1C]">
                           -{formatStockQuantity(mat.deductedAmount, mat.unit)}
                         </p>
                       </div>
                       <div
                         className={`rounded-xl border px-3 py-1.5 text-right ${
                           mat.isLowBackup
-                            ? "bg-amber-50 border-amber-300"
+                            ? "bg-[#FEF9C3] border-[#F59E0B]/40"
                             : "bg-[#FAF6EC] border-[#E2D8C7]"
                         }`}
                       >
@@ -237,7 +237,7 @@ function InventoryDeductionModal({ report, onClose, onNavigateToSupplier }) {
                           <a
                             href={callHref}
                             data-testid={`deduction-call-btn-${mat.sku}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E1B18] hover:bg-[#332E29] px-2.5 py-1.5 text-[11px] font-bold text-[#FDE047] transition-colors whitespace-nowrap"
                           >
                             <Phone className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span>{sup.phoneNumber}</span>

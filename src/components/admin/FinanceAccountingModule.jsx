@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -9,11 +9,13 @@ import {
   Plus,
   Receipt,
   Trash2,
+  Upload,
   Wallet
 } from "lucide-react";
 import { formatPKR } from "../../utils/storeLogic";
-import { calculateProductCosting, calculateSupplierInvoiceTotals } from "../../utils/erpLogic";
-import { downloadStyledExcelSheet } from "../../utils/excelExport";
+import { calculateProductCosting, calculateSupplierInvoiceTotals, parseAndValidateCsv } from "../../utils/erpLogic";
+import { downloadStyledExcelSheet, readSpreadsheetFileAsRows, rowsToCsvText } from "../../utils/excelExport";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 const EXPENSE_CATEGORIES = [
   "Rent",
@@ -38,8 +40,10 @@ function FinanceAccountingModule({
   onRecordSupplierPayment,
   onAddExpense,
   onAddPettyCashEntry,
-  onImportMaterialsCsv
+  onImportMaterialsCsv,
+  onImportJournalEntries
 }) {
+  const glCsvInputRef = useRef(null);
   // ---- Screen 25: Supplier Invoice Entry (Discounts & Taxes) & Immediate Payment Processing State ----
   const initialPo = erp?.purchaseOrders?.[0] || null;
   const [billPoId, setBillPoId] = useState(initialPo?.id || "");
@@ -155,7 +159,7 @@ function FinanceAccountingModule({
           </div>
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
             <p className="text-xs font-semibold text-[#6B6359]">3-Way Match Exceptions</p>
-            <p className={`font-mono text-xl font-bold mt-1 ${exceptionCount > 0 ? "text-red-600" : "text-emerald-700"}`}>
+            <p className={`font-mono text-xl font-bold mt-1 ${exceptionCount > 0 ? "text-[#B91C1C]" : "text-[#15803D]"}`}>
               {exceptionCount}
             </p>
           </div>
@@ -216,7 +220,7 @@ function FinanceAccountingModule({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="sm:col-span-2">
               <label className="block font-bold text-[#574E42] mb-1">Link Purchase Order (PO)</label>
-              <select
+              <SearchableSelect
                 data-testid="invoice-po-select"
                 value={selectedPoForBill?.id || billPoId}
                 onChange={(e) => handleSelectBillPo(e.target.value)}
@@ -227,7 +231,7 @@ function FinanceAccountingModule({
                     {p.poNumber} · {p.supplierName} — {p.materialName} ({formatPKR(p.totalPkr)})
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Supplier Invoice #</label>
@@ -287,7 +291,7 @@ function FinanceAccountingModule({
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Supplier Discount</label>
               <div className="flex gap-1.5">
-                <select
+                <SearchableSelect
                   aria-label="Discount Type"
                   data-testid="invoice-discount-type"
                   value={billDiscountType}
@@ -296,7 +300,7 @@ function FinanceAccountingModule({
                 >
                   <option value="flat">PKR</option>
                   <option value="percent">%</option>
-                </select>
+                </SearchableSelect>
                 <input
                   type="number"
                   min={0}
@@ -305,14 +309,14 @@ function FinanceAccountingModule({
                   data-testid="invoice-discount-input"
                   value={billDiscountValue}
                   onChange={(e) => setBillDiscountValue(e.target.value)}
-                  className="flex-1 min-w-0 rounded-xl border border-[#D8CFC2] px-2.5 py-2 font-mono font-bold text-emerald-700"
+                  className="flex-1 min-w-0 rounded-xl border border-[#D8CFC2] px-2.5 py-2 font-mono font-bold text-[#15803D]"
                 />
               </div>
             </div>
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Supplier Tax (GST / VAT)</label>
               <div className="flex gap-1.5">
-                <select
+                <SearchableSelect
                   aria-label="Tax Type"
                   data-testid="invoice-tax-type"
                   value={billTaxType}
@@ -321,7 +325,7 @@ function FinanceAccountingModule({
                 >
                   <option value="percent">%</option>
                   <option value="flat">PKR</option>
-                </select>
+                </SearchableSelect>
                 <input
                   type="number"
                   min={0}
@@ -351,7 +355,7 @@ function FinanceAccountingModule({
               <span className="text-[#9E9589] font-bold">−</span>
               <div>
                 <span className="text-[#6B6359] block">Discount</span>
-                <strong className="font-mono text-sm text-emerald-700">
+                <strong className="font-mono text-sm text-[#15803D]">
                   {formatPKR(liveInvoiceTotals.discountPkr)}
                 </strong>
               </div>
@@ -438,7 +442,7 @@ function FinanceAccountingModule({
               </div>
               <div>
                 <label className="block font-bold mb-1">Payment Method</label>
-                <select
+                <SearchableSelect
                   data-testid="pay-method-select"
                   value={payMethod}
                   onChange={(e) => {
@@ -451,18 +455,18 @@ function FinanceAccountingModule({
                   <option value="Bank Transfer">Bank Transfer</option>
                   <option value="Cash">Cash</option>
                   <option value="Cheque">Cheque</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block font-bold mb-1">Paid From Account</label>
-                <select
+                <SearchableSelect
                   value={payAccount}
                   onChange={(e) => setPayAccount(e.target.value)}
                   className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-semibold"
                 >
                   <option value="Meezan Bank Main">Meezan Bank Main</option>
                   <option value="Cash Drawer">Cash Drawer</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block font-bold mb-1">Payment Ref / Slip #</label>
@@ -547,7 +551,7 @@ function FinanceAccountingModule({
                           {inv.materialName} · Due {inv.dueDate}
                         </p>
                         {(inv.specialScheme || inv.notes) && (
-                          <p className="text-[10px] text-[#92400E] font-medium mt-0.5">
+                          <p className="text-[10px] text-[#B45309] font-medium mt-0.5">
                             Scheme/Note: {inv.specialScheme || inv.notes}
                           </p>
                         )}
@@ -555,7 +559,7 @@ function FinanceAccountingModule({
                       <td className="px-4 py-3 text-right font-mono whitespace-nowrap">
                         {formatPKR(inv.subtotalPkr ?? inv.totalPayablePkr)}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-emerald-700 whitespace-nowrap">
+                      <td className="px-4 py-3 text-right font-mono text-[#15803D] whitespace-nowrap">
                         {discountVal > 0 ? `−${formatPKR(discountVal)}` : "—"}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-[#B45309] whitespace-nowrap">
@@ -571,17 +575,17 @@ function FinanceAccountingModule({
                         <span
                           className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${
                             balance <= 0
-                              ? "bg-emerald-100 text-emerald-800"
+                              ? "bg-[#DCFCE7] text-[#15803D]"
                               : inv.matchStatus === "Exception"
-                              ? "bg-red-100 text-red-700"
-                              : "bg-amber-100 text-amber-800"
+                              ? "bg-red-50 text-[#B91C1C]"
+                              : "bg-[#FEF9C3] text-[#B45309]"
                           }`}
                         >
                           {inv.matchStatus === "Exception" && balance > 0 && <AlertTriangle className="h-3 w-3" />}
                           {balance <= 0 ? "Fully Paid" : inv.status}
                         </span>
                         {inv.exceptionReason && balance > 0 && (
-                          <p className="text-[10px] text-red-600 mt-0.5 max-w-[180px]">{inv.exceptionReason}</p>
+                          <p className="text-[10px] text-[#B91C1C] mt-0.5 max-w-[180px]">{inv.exceptionReason}</p>
                         )}
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
@@ -610,7 +614,7 @@ function FinanceAccountingModule({
                           type="button"
                           onClick={() => onDeleteInvoice(inv.id)}
                           title="Delete Invoice"
-                          className="rounded-lg border border-red-200 bg-red-50 p-1 text-red-600 cursor-pointer"
+                          className="rounded-lg border border-red-200 bg-red-50 p-1 text-[#B91C1C] cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5 inline" />
                         </button>
@@ -728,7 +732,7 @@ function FinanceAccountingModule({
                 <span className="font-mono font-bold text-[#B45309]">Total: {formatPKR(totalExpenses)}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <select
+                <SearchableSelect
                   value={expCategory}
                   onChange={(e) => setExpCategory(e.target.value)}
                   className="rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
@@ -738,7 +742,7 @@ function FinanceAccountingModule({
                       {c}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
                 <input
                   type="text"
                   required
@@ -756,7 +760,7 @@ function FinanceAccountingModule({
                   placeholder="Amount (PKR)"
                   className="rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-2.5 py-2 font-mono font-bold"
                 />
-                <select
+                <SearchableSelect
                   value={expMethod}
                   onChange={(e) => setExpMethod(e.target.value)}
                   className="rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
@@ -764,7 +768,7 @@ function FinanceAccountingModule({
                   <option value="Bank Transfer">Bank Transfer</option>
                   <option value="Cash">Cash</option>
                   <option value="Card">Card</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div className="flex gap-2">
                 <input
@@ -808,10 +812,10 @@ function FinanceAccountingModule({
             <div className="rounded-2xl bg-[#1E1B18] text-[#FAF6EC] p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs text-[#D6CEC2] flex items-center gap-1.5">
-                  <Wallet className="h-4 w-4 text-[#FDE047]" />
+                  <Wallet className="h-4 w-4 text-[#D97706]" />
                   Live Petty Cash Box Balance
                 </p>
-                <p className="font-mono text-2xl font-extrabold text-[#FDE047] mt-1">
+                <p className="font-mono text-2xl font-extrabold text-[#D97706] mt-1">
                   {formatPKR(pettyCashBalance)}
                 </p>
               </div>
@@ -837,14 +841,14 @@ function FinanceAccountingModule({
             >
               <h3 className="font-display text-sm font-bold text-[#1E1B18]">Log Petty Cash Movement</h3>
               <div className="grid grid-cols-2 gap-2">
-                <select
+                <SearchableSelect
                   value={pcType}
                   onChange={(e) => setPcType(e.target.value)}
                   className="rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 font-semibold"
                 >
                   <option value="Cash Out">Cash Out (Voucher)</option>
                   <option value="Cash In">Cash In (Replenish)</option>
-                </select>
+                </SearchableSelect>
                 <input
                   type="number"
                   required
@@ -884,7 +888,7 @@ function FinanceAccountingModule({
                   </div>
                   <span
                     className={`font-mono font-bold ${
-                      pc.type === "Cash In" ? "text-emerald-700" : "text-red-600"
+                      pc.type === "Cash In" ? "text-[#15803D]" : "text-[#B91C1C]"
                     }`}
                   >
                     {pc.type === "Cash In" ? "+" : "-"}
@@ -994,17 +998,35 @@ function FinanceAccountingModule({
     });
   };
 
-  const handleSampleCsvImport = () => {
-    if (!onImportMaterialsCsv) return;
-    onImportMaterialsCsv(
-      "biteflow-spices-sync.csv",
-      [
-        { sku: "RM-112", name: "Peri-Peri Dry Rub", stock: 12, unit: "kg", reorderLevel: 4, unitCost: 920 },
-        { sku: "RM-113", name: "Brioche Mini Sliders", stock: 60, unit: "pcs", reorderLevel: 20, unitCost: 38 }
-      ],
-      "Update"
-    );
-    setCsvFeedback("Imported 2 sample SKUs cleanly into Kitchen Inventory.");
+  const handleImportGlCsvFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const rows = await readSpreadsheetFileAsRows(file);
+      if (rows.length < 2) {
+        setCsvFeedback("Uploaded file has no data rows.");
+        return;
+      }
+      const lowerHeaders = rows[0].map((h) => String(h || "").toLowerCase());
+      const looksLikeSkuCsv = lowerHeaders.includes("sku") && lowerHeaders.includes("stock");
+      if (looksLikeSkuCsv && onImportMaterialsCsv) {
+        const parsed = parseAndValidateCsv(rowsToCsvText(rows), ["sku", "name", "stock", "unit"]);
+        if (parsed.validRows.length > 0) {
+          onImportMaterialsCsv(file.name, parsed.validRows, "Update");
+          setCsvFeedback(`Imported ${parsed.validRows.length} SKU row(s) from ${file.name}.`);
+        } else {
+          setCsvFeedback(parsed.errors.join(" · ") || "No valid SKU rows found.");
+        }
+        return;
+      }
+      if (onImportJournalEntries) {
+        const res = onImportJournalEntries(rows, file.name);
+        setCsvFeedback(res?.ok ? res.summary : res?.errors?.join(" · ") || "Could not import CSV.");
+      }
+    } catch (err) {
+      setCsvFeedback(err?.message || "Failed to read uploaded CSV file.");
+    }
   };
 
   return (
@@ -1018,14 +1040,23 @@ function FinanceAccountingModule({
             Real-time Profit &amp; Loss, Theoretical vs Actual Food Cost Variance, Tax Summary, and fully automated Double-Entry Accounting (zero manual journal entries needed).
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={glCsvInputRef}
+            type="file"
+            accept=".csv,.xlsx,.xls,text/csv"
+            data-testid="gl-csv-file-input"
+            onChange={handleImportGlCsvFile}
+            className="hidden"
+          />
           <button
             type="button"
-            onClick={handleSampleCsvImport}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2 text-xs font-bold hover:border-[#1E1B18] cursor-pointer"
+            data-testid="import-gl-csv-btn"
+            onClick={() => glCsvInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E1B18]/20 bg-[#FEF9C3] hover:bg-[#FDE047] px-3.5 py-2 text-xs font-bold text-[#FDE047] cursor-pointer"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-[#B45309]" />
-            Import Sample SKUs CSV
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            Import CSV
           </button>
           <button
             type="button"
@@ -1040,7 +1071,7 @@ function FinanceAccountingModule({
       </div>
 
       {csvFeedback && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-800 flex items-center gap-2">
+        <div className="rounded-xl bg-[#DCFCE7] border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-[#15803D] flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4" />
           {csvFeedback}
         </div>
@@ -1062,7 +1093,7 @@ function FinanceAccountingModule({
         </div>
         <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
           <p className="text-xs font-semibold text-[#6B6359]">Wastage + OpEx</p>
-          <p className="font-mono text-xl font-extrabold text-red-700 mt-1">
+          <p className="font-mono text-xl font-extrabold text-[#B91C1C] mt-1">
             {formatPKR(wastageExpense + operatingExpenses)}
           </p>
           <p className="text-[11px] text-[#786F63] mt-0.5">Wastage: {formatPKR(wastageExpense)}</p>
@@ -1071,7 +1102,7 @@ function FinanceAccountingModule({
           <p className="text-xs font-semibold text-[#D6CEC2]">Net Profit &amp; Margin</p>
           <p
             className={`font-mono text-xl font-extrabold mt-1 ${
-              netProfit >= 0 ? "text-[#FDE047]" : "text-red-400"
+              netProfit >= 0 ? "text-[#D97706]" : "text-red-400"
             }`}
           >
             {formatPKR(netProfit)}
@@ -1160,7 +1191,7 @@ function FinanceAccountingModule({
               <span>{row.label}</span>
               <span
                 className={`font-mono ${
-                  row.tone === "danger" && row.val < 0 ? "text-red-600 font-bold" : ""
+                  row.tone === "danger" && row.val < 0 ? "text-[#B91C1C] font-bold" : ""
                 }`}
               >
                 {row.val < 0 ? `(${formatPKR(Math.abs(row.val))})` : formatPKR(row.val)}
@@ -1213,7 +1244,7 @@ function FinanceAccountingModule({
                     <span className="text-[10px] font-mono text-[#786F63]">Ref: {je.reference}</span>
                   </td>
                   <td className="px-4 py-2.5 font-mono text-[#15803D]">{je.debitAccount}</td>
-                  <td className="px-4 py-2.5 font-mono text-[#2563EB]">{je.creditAccount}</td>
+                  <td className="px-4 py-2.5 font-mono text-[#1E1B18]">{je.creditAccount}</td>
                   <td className="px-4 py-2.5 text-right font-mono font-bold text-[#1E1B18]">
                     {formatPKR(je.amountPkr)}
                   </td>

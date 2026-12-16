@@ -22,6 +22,7 @@ import {
   isOutOfStockItem
 } from "../../utils/storeLogic";
 import { adjustNumericValue, getSmartPriceStep } from "../../utils/erpLogic";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 const LOCATIONS = ["All Locations", "Dry Store", "Cold Storage", "Kitchen Line"];
 
@@ -101,7 +102,7 @@ function InventoryTab({
           <button
             type="button"
             onClick={() => onOpenWastageModal()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-700 hover:bg-red-100 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-[#B91C1C] hover:bg-red-50 cursor-pointer whitespace-nowrap"
           >
             <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Log Wastage</span>
@@ -154,7 +155,7 @@ function InventoryTab({
           <span className="font-mono tabular-nums">
             Showing {filteredInventory.length} of {inventory.length} raw material SKUs
           </span>
-          <span className={lowCount > 0 ? "font-bold text-red-700" : "font-bold text-[#15803D]"}>
+          <span className={lowCount > 0 ? "font-bold text-[#B91C1C]" : "font-bold text-[#15803D]"}>
             {lowCount} Below Reorder Level
           </span>
         </div>
@@ -218,7 +219,7 @@ function InventoryTab({
                       <span
                         data-testid={`stock-value-${item.id}`}
                         className={`font-mono tabular-nums font-bold ${
-                          out ? "text-red-700" : low ? "text-[#B45309]" : "text-[#1E1B18]"
+                          out ? "text-[#B91C1C]" : low ? "text-[#B45309]" : "text-[#1E1B18]"
                         }`}
                       >
                         {formatStockQuantity(displayQty, item.unit)}
@@ -247,7 +248,7 @@ function InventoryTab({
                             )
                           }
                           aria-label={`Decrease unit rate for ${item.name}`}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
                         >
                           <Minus className="h-3 w-3" aria-hidden="true" />
                         </button>
@@ -267,7 +268,7 @@ function InventoryTab({
                             )
                           }
                           aria-label={`Increase unit rate for ${item.name}`}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#ECFDF5] hover:text-[#15803D] cursor-pointer"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#DCFCE7] hover:text-[#15803D] cursor-pointer"
                         >
                           <Plus className="h-3 w-3" aria-hidden="true" />
                         </button>
@@ -294,7 +295,7 @@ function InventoryTab({
                       ) : (
                         <span
                           data-testid={`stock-badge-${item.id}`}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#ECFDF5] border border-[#25D366]/40 px-2.5 py-0.5 text-[11px] font-bold text-[#15803D]"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#DCFCE7] border border-[#25D366]/40 px-2.5 py-0.5 text-[11px] font-bold text-[#15803D]"
                         >
                           <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>In Stock</span>
@@ -330,14 +331,14 @@ function InventoryTab({
                           type="button"
                           onClick={() => onOpenWastageModal(item.id)}
                           aria-label={`Log wastage for ${item.name}`}
-                          className="rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                          className="rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] font-semibold text-[#B91C1C] hover:bg-red-50 cursor-pointer"
                         >
                           Waste
                         </button>
                         <a
                           href={callHref}
                           aria-label={`Call supplier for ${item.name}`}
-                          className="inline-flex items-center justify-center rounded-lg bg-[#2563EB] p-1.5 text-white hover:bg-[#1D4ED8]"
+                          className="inline-flex items-center justify-center rounded-lg bg-[#1E1B18] p-1.5 text-[#FDE047] hover:bg-[#332E29]"
                         >
                           <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                         </a>
@@ -354,7 +355,7 @@ function InventoryTab({
                           type="button"
                           onClick={() => onDeleteInventoryItem(item.id)}
                           aria-label={`Delete raw SKU ${item.name}`}
-                          className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
+                          className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-1.5 text-[#B91C1C] hover:bg-red-50 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -390,7 +391,7 @@ function InventoryTab({
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">From Location</label>
-                <select
+                <SearchableSelect
                   value={fromLoc}
                   onChange={(e) => setFromLoc(e.target.value)}
                   className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2"
@@ -398,11 +399,11 @@ function InventoryTab({
                   <option value="Dry Store">Dry Store</option>
                   <option value="Cold Storage">Cold Storage</option>
                   <option value="Kitchen Line">Kitchen Line</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">To Location</label>
-                <select
+                <SearchableSelect
                   value={toLoc}
                   onChange={(e) => setToLoc(e.target.value)}
                   className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2"
@@ -410,7 +411,7 @@ function InventoryTab({
                   <option value="Kitchen Line">Kitchen Line</option>
                   <option value="Cold Storage">Cold Storage</option>
                   <option value="Dry Store">Dry Store</option>
-                </select>
+                </SearchableSelect>
               </div>
             </div>
             <div>
@@ -450,10 +451,10 @@ function InventoryTab({
       {wastageLogs.length > 0 && (
         <section className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-red-50/50 flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-red-900">
+            <h2 className="font-display text-sm font-bold text-[#B91C1C]">
               Recent Spoilage &amp; Wastage Activity
             </h2>
-            <span className="font-mono text-xs text-red-700">{wastageLogs.length} entries</span>
+            <span className="font-mono text-xs text-[#B91C1C]">{wastageLogs.length} entries</span>
           </div>
           <div className="divide-y divide-[#F3EEE6] text-xs">
             {wastageLogs.slice(0, 5).map((log) => (
@@ -464,7 +465,7 @@ function InventoryTab({
                   <span className="text-[#6B6359]">{log.reason}</span>
                 </div>
                 <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-                  <span className="font-bold text-red-700">
+                  <span className="font-bold text-[#B91C1C]">
                     -{formatStockQuantity(log.quantityLost, log.unit)}
                   </span>
                   <span className="text-[#8C8275]">{formatRelativeTime(log.loggedAt)}</span>

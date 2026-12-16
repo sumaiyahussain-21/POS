@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ShoppingCart,
   Plus,
@@ -11,6 +11,7 @@ import {
   Tag,
   Search,
   Download,
+  Upload,
   CheckCircle2,
   AlertTriangle,
   Wifi,
@@ -23,7 +24,12 @@ import {
   SlidersHorizontal,
   Boxes
 } from "lucide-react";
-import { formatPKR, getMenuItemAvailability } from "../../utils/storeLogic";
+import {
+  formatPKR,
+  getAllowedOrderStatuses,
+  getMenuItemAvailability,
+  isOrderStatusLocked
+} from "../../utils/storeLogic";
 import {
   calculatePosTotals,
   computeShiftClosingSummary,
@@ -31,8 +37,10 @@ import {
   validateAndApplyPromoCode,
   validateSplitPayment
 } from "../../utils/erpExtensions";
+import { getPaymentDestinationForMethod } from "../../utils/erpAdvancedLogic";
 import { downloadSalesInvoicePdf } from "../../utils/invoicePdf";
-import { downloadStyledExcelSheet } from "../../utils/excelExport";
+import { downloadStyledExcelSheet, readSpreadsheetFileAsRows } from "../../utils/excelExport";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 const POS_CATEGORIES = [
   "All",
@@ -58,11 +66,13 @@ function PosSalesModule({
   onDeleteOrder,
   onRecordInvoicePayment,
   onCreateSalesInvoiceFromOrder,
+  onImportSalesOrdersRows,
   onInspectOrderDeduction,
   onNavigateToInvoices,
   onCloseShiftZReport,
   onOpenNewShift
 }) {
+  const salesCsvInputRef = useRef(null);
   const [invoiceCreateBusyId, setInvoiceCreateBusyId] = useState(null);
   const [ledgerInvoiceNotice, setLedgerInvoiceNotice] = useState(null);
   // ---- Screen 3: POS Checkout Terminal State ----
@@ -244,7 +254,7 @@ function PosSalesModule({
                 </button>
               ))}
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#FEF9C3] border border-[#F59E0B]/40 px-3 py-1.5 text-xs font-mono font-bold text-[#92400E]">
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#FEF9C3] border border-[#F59E0B]/40 px-3 py-1.5 text-xs font-mono font-bold text-[#B45309]">
               Next Token: {nextToken}
             </span>
           </div>
@@ -253,8 +263,8 @@ function PosSalesModule({
             <span
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                 isOffline
-                  ? "bg-amber-50 border-amber-300 text-amber-800"
-                  : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  ? "bg-[#FEF9C3] border-[#F59E0B]/40 text-[#B45309]"
+                  : "bg-[#DCFCE7] border-emerald-200 text-[#15803D]"
               }`}
             >
               {isOffline ? <WifiOff className="h-3.5 w-3.5" /> : <Wifi className="h-3.5 w-3.5" />}
@@ -323,7 +333,7 @@ function PosSalesModule({
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-[11px] font-semibold text-[#786F63]">{item.category}</span>
                         {!avail.available && (
-                          <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                          <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">
                             Out
                           </span>
                         )}
@@ -386,7 +396,7 @@ function PosSalesModule({
                 <button
                   type="button"
                   onClick={() => setPosCart([])}
-                  className="text-xs font-semibold text-red-600 hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#B91C1C] hover:underline cursor-pointer"
                 >
                   Clear
                 </button>
@@ -472,7 +482,7 @@ function PosSalesModule({
                 <button
                   type="button"
                   onClick={handlePosApplyPromo}
-                  className="rounded-xl bg-[#EFE9DF] border border-[#D8CFC2] px-3 py-1.5 text-xs font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer"
+                  className="rounded-xl bg-[#EFE9DF] border border-[#D8CFC2] px-3 py-1.5 text-xs font-bold text-[#1E1B18] hover:bg-[#1E1B18] hover:text-[#FDE047] cursor-pointer"
                 >
                   Apply
                 </button>
@@ -569,7 +579,7 @@ function PosSalesModule({
             </div>
 
             {posError && (
-              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-[#B91C1C]">
                 {posError}
               </div>
             )}
@@ -812,8 +822,8 @@ function PosSalesModule({
             data-testid="ledger-invoice-notice"
             className={`rounded-2xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2 ${
               ledgerInvoiceNotice.tone === "error"
-                ? "bg-red-50 border-red-200 text-red-800"
-                : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                ? "bg-red-50 border-red-200 text-[#B91C1C]"
+                : "bg-[#DCFCE7] border-emerald-200 text-[#15803D]"
             }`}
           >
             <span className="font-semibold">{ledgerInvoiceNotice.text}</span>
@@ -854,13 +864,15 @@ function PosSalesModule({
                 className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] pl-9 pr-3 py-2 text-xs text-[#1E1B18]"
               />
             </div>
-            <select
+            <SearchableSelect
+              aria-label="Filter orders by channel"
+              searchPlaceholder="Search channel..."
               value={ledgerChannel}
               onChange={(e) => {
                 setLedgerChannel(e.target.value);
                 setLedgerPage(1);
               }}
-              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold"
+              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold min-w-[140px]"
             >
               <option value="All">All Channels</option>
               <option value="Website">Website</option>
@@ -869,14 +881,16 @@ function PosSalesModule({
               <option value="POS (Takeaway)">POS (Takeaway)</option>
               <option value="POS Dine-In">POS Dine-In</option>
               <option value="POS Takeaway">POS Takeaway</option>
-            </select>
-            <select
+            </SearchableSelect>
+            <SearchableSelect
+              aria-label="Filter orders by status"
+              searchPlaceholder="Search status..."
               value={ledgerStatus}
               onChange={(e) => {
                 setLedgerStatus(e.target.value);
                 setLedgerPage(1);
               }}
-              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold"
+              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold min-w-[130px]"
             >
               <option value="All">All Statuses</option>
               <option value="Pending">Pending</option>
@@ -884,26 +898,73 @@ function PosSalesModule({
               <option value="Ready">Ready</option>
               <option value="Delivered">Delivered</option>
               <option value="Cancelled">Cancelled</option>
-            </select>
-            <select
+            </SearchableSelect>
+            <SearchableSelect
+              aria-label="Sort orders"
+              searchPlaceholder="Sort by..."
               value={ledgerSort}
               onChange={(e) => setLedgerSort(e.target.value)}
-              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold"
+              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold min-w-[135px]"
             >
               <option value="newest">Newest First</option>
               <option value="highest">Highest Value</option>
               <option value="lowest">Lowest Value</option>
-            </select>
+            </SearchableSelect>
           </div>
-          <button
-            type="button"
-            data-testid="export-sales-excel-btn"
-            onClick={exportExcel}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-3.5 py-2 text-xs font-bold text-[#FDE047] hover:bg-[#332E29] cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export Excel (.xlsx)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={salesCsvInputRef}
+              type="file"
+              accept=".csv,.xlsx,.xls,text/csv"
+              data-testid="sales-csv-file-input"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                try {
+                  const rows = await readSpreadsheetFileAsRows(file);
+                  const res = onImportSalesOrdersRows
+                    ? onImportSalesOrdersRows(rows, file.name)
+                    : { ok: false, errors: ["Import handler not connected."] };
+                  if (res?.ok) {
+                    setLedgerInvoiceNotice({
+                      tone: "success",
+                      text: res.summary
+                    });
+                  } else {
+                    setLedgerInvoiceNotice({
+                      tone: "error",
+                      text: res?.errors?.join(" · ") || "Failed to import sales orders CSV."
+                    });
+                  }
+                } catch (err) {
+                  setLedgerInvoiceNotice({
+                    tone: "error",
+                    text: err?.message || "Unexpected error while reading uploaded CSV file."
+                  });
+                }
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              data-testid="import-sales-csv-btn"
+              onClick={() => salesCsvInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E1B18]/20 bg-[#FEF9C3] px-3.5 py-2 text-xs font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              Import CSV
+            </button>
+            <button
+              type="button"
+              data-testid="export-sales-excel-btn"
+              onClick={exportExcel}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18] px-3.5 py-2 text-xs font-bold text-[#FDE047] hover:bg-[#332E29] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export Excel (.xlsx)
+            </button>
+          </div>
         </div>
 
         <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
@@ -930,7 +991,7 @@ function PosSalesModule({
                       <td className="px-4 py-3 font-mono font-bold text-[#1E1B18]">
                         #{o.orderNumber}
                         {o.tokenNumber && (
-                          <span className="ml-1.5 rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] text-[#92400E]">
+                          <span className="ml-1.5 rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] text-[#B45309]">
                             {o.tokenNumber}
                           </span>
                         )}
@@ -943,33 +1004,55 @@ function PosSalesModule({
                       <td className="px-4 py-3 text-[#574E42]">
                         <p>{o.items.map((it) => `${it.quantity}× ${it.name}`).join(", ")}</p>
                         {o.status === "Cancelled" && (
-                          <p className="text-[11px] font-semibold text-red-700 mt-0.5">
+                          <p className="text-[11px] font-semibold text-[#B91C1C] mt-0.5">
                             Cancelled by {o.cancelledBy || "Customer"}
                             {o.cancelReason ? ` · ${o.cancelReason}` : ""}
                           </p>
                         )}
                       </td>
                       <td className="px-4 py-3 font-semibold">{o.paymentMethod || "Cash"}</td>
-                      <td className="px-4 py-3">
-                        <select
-                          value={o.status}
-                          onChange={(e) => onChangeOrderStatus(o.id, e.target.value)}
-                          className={`rounded-lg border px-2 py-1 text-xs font-semibold cursor-pointer ${
-                            o.status === "Cancelled"
-                              ? "border-red-300 bg-red-50 text-red-700"
-                              : "border-[#D8CFC2] bg-white"
-                          }`}
-                        >
-                          <option value="Pending">Pending</option>
-                          <option value="Preparing">Preparing</option>
-                          <option value="Ready">Ready</option>
-                          <option value="Delivered">Delivered</option>
-                          <option value="Cancelled">Cancelled</option>
-                        </select>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {isOrderStatusLocked(o.status) ? (
+                          <span
+                            data-testid={`locked-status-${o.orderNumber}`}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${
+                              o.status === "Delivered"
+                                ? "border-[#25D366]/45 bg-[#DCFCE7] text-[#15803D]"
+                                : "border-red-200 bg-red-50 text-[#B91C1C]"
+                            }`}
+                            title={
+                              o.status === "Delivered"
+                                ? "Order Delivered — final status locked"
+                                : "Order Cancelled — final status locked"
+                            }
+                          >
+                            {o.status === "Delivered" ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{o.status}</span>
+                          </span>
+                        ) : (
+                          <SearchableSelect
+                            aria-label={`Status for ${o.orderNumber}`}
+                            data-testid={`order-status-select-${o.orderNumber}`}
+                            searchPlaceholder="Search status..."
+                            value={o.status}
+                            onChange={(e) => onChangeOrderStatus(o.id, e.target.value)}
+                            className="rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1 text-xs font-semibold min-w-[118px]"
+                          >
+                            {getAllowedOrderStatuses(o.status).map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </SearchableSelect>
+                        )}
                       </td>
                       <td
                         className={`px-4 py-3 text-right font-mono font-bold ${
-                          o.status === "Cancelled" ? "line-through text-red-600" : "text-[#1E1B18]"
+                          o.status === "Cancelled" ? "line-through text-[#B91C1C]" : "text-[#1E1B18]"
                         }`}
                       >
                         {formatPKR(o.totalPkr)}
@@ -981,7 +1064,7 @@ function PosSalesModule({
                               type="button"
                               data-testid={`deliver-order-btn-${o.orderNumber}`}
                               onClick={() => onChangeOrderStatus(o.id, "Delivered")}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/60 px-2.5 py-1 text-[11px] font-bold text-[#92400E] hover:bg-[#FDE047] whitespace-nowrap cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/60 px-2.5 py-1 text-[11px] font-bold text-[#B45309] hover:bg-[#FAF6EC] whitespace-nowrap cursor-pointer"
                               title="Mark Delivered & check deducted inventory backup"
                             >
                               <CheckCircle2 className="h-3 w-3" />
@@ -993,7 +1076,7 @@ function PosSalesModule({
                               type="button"
                               data-testid={`stock-impact-btn-${o.orderNumber}`}
                               onClick={() => onInspectOrderDeduction(o)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-1 text-[11px] font-bold text-[#92400E] hover:bg-amber-100 whitespace-nowrap cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/40 px-2.5 py-1 text-[11px] font-bold text-[#B45309] hover:bg-[#FEF9C3] whitespace-nowrap cursor-pointer"
                               title="View deducted raw materials, remaining backup stock & supplier contacts"
                             >
                               <Boxes className="h-3 w-3" />
@@ -1006,11 +1089,18 @@ function PosSalesModule({
                                 type="button"
                                 data-testid={`view-invoice-btn-${o.orderNumber}`}
                                 onClick={() => onNavigateToInvoices?.()}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
-                                title={`Linked to ${linkedInvoice.invoiceNumber}`}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                                  linkedInvoice.status === "Paid"
+                                    ? "bg-[#DCFCE7] border-emerald-200 text-[#15803D] hover:bg-[#DCFCE7]"
+                                    : "bg-[#FEF9C3] border-[#F59E0B] text-[#B45309] hover:bg-[#FAF6EC]"
+                                }`}
+                                title={`Open ${linkedInvoice.invoiceNumber} in Sales Invoices & Pay`}
                               >
                                 <Receipt className="h-3 w-3" />
-                                <span>{linkedInvoice.invoiceNumber}</span>
+                                <span>
+                                  {linkedInvoice.invoiceNumber} ·{" "}
+                                  {linkedInvoice.status === "Paid" ? "Paid" : "Pay Now"}
+                                </span>
                               </button>
                             ) : (
                               <button
@@ -1027,7 +1117,7 @@ function PosSalesModule({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteOrderId(o.id)}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#786F63] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#786F63] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
                             title="Delete order"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1124,12 +1214,22 @@ function PosSalesModule({
 
     const enrichInvoice = (inv) => {
       const srcOrder = ordersByRef.get(inv.orderId) || ordersByRef.get(inv.orderNumber);
+      const dest = getPaymentDestinationForMethod(inv.paymentMethod || srcOrder?.paymentMethod || "Cash");
+      const paidAmt = Number(inv.paidPkr) || 0;
+      const totalAmt = Number(inv.totalPkr) || 0;
+      const balanceAmt = inv.status === "Cancelled" ? 0 : Math.max(0, totalAmt - paidAmt);
       return {
         ...inv,
+        orderStatus: srcOrder?.status || inv.orderStatus || "Delivered",
         invoiceDate: inv.invoiceDate || String(inv.issuedAt || srcOrder?.createdAt || "").slice(0, 10),
         customerContact: inv.customerContact || srcOrder?.whatsappNumber || srcOrder?.phoneNumber || "N/A",
         deliveryAddress: inv.deliveryAddress || srcOrder?.deliveryAddress || "Counter / Dine-In",
-        items: Array.isArray(inv.items) && inv.items.length > 0 ? inv.items : srcOrder?.items || []
+        items: Array.isArray(inv.items) && inv.items.length > 0 ? inv.items : srcOrder?.items || [],
+        paidPkr: paidAmt,
+        balancePkr: balanceAmt,
+        paymentDestination:
+          inv.paymentDestination ||
+          (inv.status === "Paid" ? dest.label : `Pending → ${dest.label}`)
       };
     };
 
@@ -1149,8 +1249,8 @@ function PosSalesModule({
         return true;
       });
 
-    const totalInvoiced = invoices.reduce((s, i) => s + i.totalPkr, 0);
-    const totalCollected = invoices.reduce((s, i) => s + i.paidPkr, 0);
+    const totalInvoiced = invoices.filter((i) => i.status !== "Cancelled").reduce((s, i) => s + i.totalPkr, 0);
+    const totalCollected = invoices.filter((i) => i.status !== "Cancelled").reduce((s, i) => s + i.paidPkr, 0);
     const pendingCod = Math.max(0, totalInvoiced - totalCollected);
 
     return (
@@ -1159,14 +1259,23 @@ function PosSalesModule({
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
             <p className="text-xs font-semibold text-[#6B6359]">Total Invoiced Sales</p>
             <p className="font-mono text-xl font-bold text-[#1E1B18] mt-1 tabular-nums">{formatPKR(totalInvoiced)}</p>
+            <p className="text-[11px] text-[#7A6F5D] mt-0.5">
+              Auto-synced from Delivered Sales Orders &amp; POS
+            </p>
           </div>
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
-            <p className="text-xs font-semibold text-[#6B6359]">Collected Payments</p>
+            <p className="text-xs font-semibold text-[#6B6359]">Collected Payments (GL Synced)</p>
             <p className="font-mono text-xl font-bold text-[#15803D] mt-1 tabular-nums">{formatPKR(totalCollected)}</p>
+            <p className="text-[11px] text-[#7A6F5D] mt-0.5">
+              Posted to POS Cash Drawer &amp; Meezan Bank GL
+            </p>
           </div>
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
             <p className="text-xs font-semibold text-[#6B6359]">Uncollected COD / Balance</p>
             <p className="font-mono text-xl font-bold text-[#B45309] mt-1 tabular-nums">{formatPKR(pendingCod)}</p>
+            <p className="text-[11px] text-[#7A6F5D] mt-0.5">
+              Click Collect Payment below to record Cash / Card / Bank
+            </p>
           </div>
         </div>
 
@@ -1207,9 +1316,9 @@ function PosSalesModule({
                   <th className="px-4 py-3">Invoice # &amp; Date</th>
                   <th className="px-4 py-3">Order #</th>
                   <th className="px-4 py-3">Customer</th>
-                  <th className="px-4 py-3">Method</th>
-                  <th className="px-4 py-3 text-right">Tax</th>
-                  <th className="px-4 py-3 text-right">Total</th>
+                  <th className="px-4 py-3">Method &amp; Account</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Total</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Paid / Balance</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -1217,32 +1326,45 @@ function PosSalesModule({
               <tbody className="divide-y divide-[#F3EEE6]">
                 {invoices.map((inv) => (
                   <tr key={inv.id} className="hover:bg-[#FAF6EC]/50" data-testid={`invoice-row-${inv.invoiceNumber}`}>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <p className="font-mono font-bold text-[#1E1B18]">{inv.invoiceNumber}</p>
                       <p className="font-mono text-[10px] text-[#7A6F5D]">{inv.invoiceDate}</p>
                     </td>
-                    <td className="px-4 py-3 font-mono">#{inv.orderNumber}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <p className="font-mono font-semibold text-[#1E1B18]">#{inv.orderNumber}</p>
+                      <p className="text-[10px] text-[#15803D] font-semibold">{inv.orderStatus}</p>
+                    </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold text-[#1E1B18]">{inv.customerName}</p>
                       <p className="text-[10px] text-[#7A6F5D] font-mono">{inv.customerContact}</p>
                     </td>
-                    <td className="px-4 py-3">{inv.paymentMethod}</td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">{formatPKR(inv.taxPkr)}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-[#1E1B18]">{inv.paymentMethod}</p>
+                      <p className="text-[10px] text-[#6B6359]">{inv.paymentDestination}</p>
+                    </td>
                     <td
-                      className={`px-4 py-3 text-right font-mono font-bold tabular-nums ${
-                        inv.status === "Cancelled" ? "line-through text-red-600" : ""
+                      className={`px-4 py-3 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                        inv.status === "Cancelled" ? "line-through text-[#B91C1C]" : ""
                       }`}
                     >
                       {formatPKR(inv.totalPkr)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <p className="font-bold text-[#15803D]">{formatPKR(inv.paidPkr)}</p>
+                      {inv.balancePkr > 0 && (
+                        <p className="text-[10px] font-bold text-[#B45309]">
+                          Due: {formatPKR(inv.balancePkr)}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <span
                         className={`inline-block rounded-lg px-2 py-0.5 text-[11px] font-bold ${
                           inv.status === "Cancelled"
-                            ? "bg-red-100 text-red-700"
+                            ? "bg-red-50 text-[#B91C1C]"
                             : inv.status === "Paid"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-800"
+                            ? "bg-[#DCFCE7] text-[#15803D]"
+                            : "bg-[#FEF9C3] text-[#B45309]"
                         }`}
                       >
                         {inv.status}
@@ -1253,6 +1375,7 @@ function PosSalesModule({
                         {inv.status !== "Paid" && inv.status !== "Cancelled" && (
                           <button
                             type="button"
+                            data-testid={`collect-payment-btn-${inv.invoiceNumber}`}
                             onClick={() => onRecordInvoicePayment(inv.id)}
                             className="rounded-lg bg-[#25D366] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#1EBE5D] whitespace-nowrap cursor-pointer"
                           >
@@ -1266,7 +1389,7 @@ function PosSalesModule({
                           className="inline-flex items-center gap-1 rounded-lg bg-[#1E1B18] px-2.5 py-1 text-[11px] font-bold text-[#FDE047] hover:bg-[#332E29] whitespace-nowrap cursor-pointer"
                         >
                           <Download className="h-3 w-3" />
-                          <span>Download Invoice</span>
+                          <span>PDF</span>
                         </button>
                         <button
                           type="button"
@@ -1406,7 +1529,7 @@ function PosSalesModule({
         <div className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE9DF] pb-4">
             <div>
-              <span className="inline-block rounded-lg bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 mb-1">
+              <span className="inline-block rounded-lg bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-bold text-[#15803D] mb-1">
                 Active Shift Open
               </span>
               <h2 className="font-display text-lg font-bold text-[#1E1B18]">
@@ -1443,12 +1566,12 @@ function PosSalesModule({
             </div>
             <div className="rounded-xl bg-[#FAF6EC] border border-[#E7E0D5] p-3.5">
               <p className="text-[11px] font-semibold text-[#6B6359]">Card / Digital</p>
-              <p className="font-mono text-lg font-bold text-[#2563EB] mt-1">
+              <p className="font-mono text-lg font-bold text-[#1E1B18] mt-1">
                 {formatPKR(liveSummary.cardSalesPkr)}
               </p>
             </div>
             <div className="rounded-xl bg-[#FEF9C3]/75 border border-[#F59E0B]/40 p-3.5">
-              <p className="text-[11px] font-bold text-[#92400E]">Expected Cash in Drawer</p>
+              <p className="text-[11px] font-bold text-[#B45309]">Expected Cash in Drawer</p>
               <p className="font-mono text-lg font-extrabold text-[#1E1B18] mt-1">
                 {formatPKR(liveSummary.expectedCashInDrawerPkr)}
               </p>
@@ -1499,8 +1622,8 @@ function PosSalesModule({
             <div
               className={`rounded-xl border px-4 py-3 text-xs font-semibold flex items-center gap-2 ${
                 Math.abs(liveSummary.variancePkr) >= 100
-                  ? "bg-red-50 border-red-200 text-red-700"
-                  : "bg-amber-50 border-amber-200 text-amber-800"
+                  ? "bg-red-50 border-red-200 text-[#B91C1C]"
+                  : "bg-[#FEF9C3] border-[#F59E0B]/40 text-[#B45309]"
               }`}
             >
               <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -1575,9 +1698,9 @@ function PosSalesModule({
                   <td
                     className={`px-4 py-3 text-right font-mono font-bold ${
                       (s.variancePkr || 0) < 0
-                        ? "text-red-600"
+                        ? "text-[#B91C1C]"
                         : (s.variancePkr || 0) > 0
-                        ? "text-emerald-700"
+                        ? "text-[#15803D]"
                         : "text-[#1E1B18]"
                     }`}
                   >

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { formatPKR } from "../../utils/storeLogic";
 import { computeSalesAnalytics } from "../../utils/erpExtensions";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 function AiGrowthModule({
   screen, // 'ai-sales' | 'ai-marketing' | 'ai-menu-rnd'
@@ -164,7 +165,7 @@ function AiGrowthModule({
                       Only {item.unitsSold} unit(s) sold · Price {formatPKR(item.pricePkr)}
                     </p>
                   </div>
-                  <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                  <span className="rounded-lg bg-[#FEF9C3] px-2 py-0.5 text-[11px] font-bold text-[#B45309]">
                     Bundle Candidate
                   </span>
                 </div>
@@ -174,7 +175,7 @@ function AiGrowthModule({
         </div>
 
         {salesError && (
-          <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs font-semibold text-red-700">
+          <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs font-semibold text-[#B91C1C]">
             {salesError}
           </div>
         )}
@@ -182,7 +183,7 @@ function AiGrowthModule({
         {salesPlan && (
           <div className="space-y-4 animate-tab-enter">
             <div className="rounded-2xl bg-[#FEF9C3]/75 border border-[#F59E0B]/40 p-4 text-xs text-[#1E1B18]">
-              <strong className="font-bold text-[#92400E]">AI Executive Insight: </strong>
+              <strong className="font-bold text-[#B45309]">AI Executive Insight: </strong>
               {salesPlan.executiveInsight || salesPlan.executiveSummary}
             </div>
 
@@ -329,7 +330,7 @@ function AiGrowthModule({
               <h2 className="font-display text-sm font-bold text-[#1E1B18]">
                 Lapsed Customers (&gt;21 days inactive)
               </h2>
-              <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-mono text-xs font-bold text-amber-800">
+              <span className="rounded-lg bg-[#FEF9C3] px-2 py-0.5 font-mono text-xs font-bold text-[#B45309]">
                 {lapsedCustomers.length} guests
               </span>
             </div>
@@ -340,7 +341,7 @@ function AiGrowthModule({
           <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4">
             <div className="flex items-center justify-between mb-2">
               <h2 className="font-display text-sm font-bold text-[#1E1B18]">VIP Top Spenders</h2>
-              <span className="rounded-lg bg-emerald-100 px-2 py-0.5 font-mono text-xs font-bold text-emerald-800">
+              <span className="rounded-lg bg-[#DCFCE7] px-2 py-0.5 font-mono text-xs font-bold text-[#15803D]">
                 {topSpenders.length} VIPs
               </span>
             </div>
@@ -355,7 +356,7 @@ function AiGrowthModule({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Target Audience</label>
-              <select
+              <SearchableSelect
                 value={targetSegment}
                 onChange={(e) => setTargetSegment(e.target.value)}
                 className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2.5 font-semibold"
@@ -364,7 +365,7 @@ function AiGrowthModule({
                 <option value="Top Spenders">VIP Top Spenders ({topSpenders.length})</option>
                 <option value="Weekend Family Buckets">Weekend Family Buckets</option>
                 <option value="Off-Peak Lunch Crowd">Off-Peak Lunch Crowd (2 PM – 5 PM)</option>
-              </select>
+              </SearchableSelect>
             </div>
             <div className="sm:col-span-2">
               <label className="block font-bold text-[#574E42] mb-1">Campaign Objective / Offer Theme</label>
@@ -389,7 +390,7 @@ function AiGrowthModule({
         </div>
 
         {mktError && (
-          <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs font-semibold text-red-700">
+          <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs font-semibold text-[#B91C1C]">
             {mktError}
           </div>
         )}
@@ -594,7 +595,7 @@ function AiGrowthModule({
       </div>
 
       {rndError && (
-        <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs font-semibold text-red-700">
+        <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs font-semibold text-[#B91C1C]">
           {rndError}
         </div>
       )}
@@ -617,7 +618,7 @@ function AiGrowthModule({
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="rounded bg-[#FEF9C3] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                    <span className="rounded bg-[#FEF9C3] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
                       {prop.category || "Signature Burgers"} · Seasonal R&amp;D
                     </span>
                     <h3 className="font-display text-lg font-bold text-[#1E1B18] mt-1">{prop.name}</h3>
@@ -651,7 +652,7 @@ function AiGrowthModule({
                 onClick={() => onConvertRndToRecipe(prop)}
                 className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition-colors ${
                   alreadyPublished
-                    ? "bg-emerald-50 border border-emerald-200 text-emerald-800 cursor-default"
+                    ? "bg-[#DCFCE7] border border-emerald-200 text-[#15803D] cursor-default"
                     : "bg-[#25D366] text-white hover:bg-[#1EBE5D] cursor-pointer"
                 }`}
               >

@@ -203,9 +203,41 @@ function calculateRequiredIngredients(orderItems, menu) {
   }
   return totals;
 }
+const ORDER_STATUS_SEQUENCE = ["Pending", "Preparing", "Ready", "Out for Delivery", "Delivered"];
+
+function isOrderStatusLocked(status) {
+  return status === "Delivered" || status === "Cancelled";
+}
+
+function getAllowedOrderStatuses(currentStatus, { includeOutForDelivery = false } = {}) {
+  if (isOrderStatusLocked(currentStatus)) {
+    return [currentStatus];
+  }
+  const flow = includeOutForDelivery
+    ? ["Pending", "Preparing", "Ready", "Out for Delivery", "Delivered"]
+    : ["Pending", "Preparing", "Ready", "Delivered"];
+  const idx = flow.indexOf(currentStatus);
+  const forward = idx >= 0 ? flow.slice(idx) : flow;
+  // Allow cancelling only before Ready / Out for Delivery / Delivered
+  if (currentStatus === "Pending" || currentStatus === "Preparing") {
+    return [...forward, "Cancelled"];
+  }
+  return forward;
+}
+
 function transitionOrderStatus(orders, inventory, menu, orderId, nextStatus, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
   const targetOrder = orders.find((o) => o.id === orderId);
   if (!targetOrder) {
+    return { orders, inventory, deductedItems: [] };
+  }
+  // Once an order is Delivered or Cancelled, it is final and cannot revert back to Pending/Preparing/Ready.
+  if (isOrderStatusLocked(targetOrder.status)) {
+    return { orders, inventory, deductedItems: [] };
+  }
+  // Also enforce forward-only transitions across the active kitchen flow (except Cancelled from Pending/Preparing)
+  const currentIdx = ORDER_STATUS_SEQUENCE.indexOf(targetOrder.status);
+  const nextIdx = ORDER_STATUS_SEQUENCE.indexOf(nextStatus);
+  if (nextStatus !== "Cancelled" && currentIdx >= 0 && nextIdx >= 0 && nextIdx < currentIdx) {
     return { orders, inventory, deductedItems: [] };
   }
   const shouldDeduct = !targetOrder.inventoryDeducted && nextStatus === "Delivered";
@@ -438,10 +470,20 @@ function addMenuItemRecord(menu, input, inventory) {
   return [created, ...menu];
 }
 function addInventoryItemRecord(inventory, suppliers, input, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
+  const procNorm = String(input.procurementType || "").trim().toLowerCase();
   const isAutoSupplier =
-    input.procurementType === "Automatic Purchase order to Supplier" || Boolean(input.supplierId);
+    procNorm === "automatic purchasing" ||
+    procNorm === "automatic purchase order to supplier" ||
+    Boolean(input.supplierId) ||
+    Boolean(input.supplierName);
   const supplier = isAutoSupplier
-    ? suppliers.find((s) => s.id === input.supplierId) ?? suppliers[0]
+    ? (input.supplierId ? suppliers.find((s) => s.id === input.supplierId) : null) ??
+      (input.supplierName
+        ? suppliers.find((s) => s.name.trim().toLowerCase() === String(input.supplierName).trim().toLowerCase())
+        : null) ??
+      (procNorm === "automatic purchasing" || procNorm === "automatic purchase order to supplier"
+        ? suppliers[0]
+        : null)
     : null;
   const created = {
     id: `inv-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
@@ -456,7 +498,7 @@ function addInventoryItemRecord(inventory, suppliers, input, nowIso = (/* @__PUR
     leadDays: Math.max(1, Number(input.leadDays) || 2),
     procurementType: input.procurementType || "Draft PO",
     supplierId: supplier?.id ?? "",
-    supplierName: supplier?.name ?? "Draft PO (Unassigned Supplier)",
+    supplierName: supplier?.name ?? input.supplierName ?? "Draft PO (Unassigned Supplier)",
     unitCostEstimatePkr: Number.isFinite(Number(input.unitCostEstimatePkr))
       ? Number(input.unitCostEstimatePkr)
       : 450,
@@ -680,9 +722,11 @@ export {
   formatStockQuantity,
   generateNextGrnNumber,
   generateNextOrderNumber,
+  getAllowedOrderStatuses,
   getMenuItemAvailability,
   getPoGrnLineItems,
   isLowStock,
+  isOrderStatusLocked,
   isOutOfStockItem,
   logInventoryWastage,
   parseVoiceCommand,

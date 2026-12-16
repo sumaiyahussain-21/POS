@@ -14,9 +14,11 @@ import {
   evaluateAutoPoTriggers,
   generateNextTokenNumber,
   runDateRangeMrp,
+  syncMaterialEntryToInventoryAndAutoPo,
   validateAndApplyPromoCode,
   validateSplitPayment
 } from "./erpExtensions.js";
+import { validateSingleMaterialEntry } from "./erpAdvancedLogic.js";
 
 test("RBAC enforces module permissions across all 4 staff roles", () => {
   assert.equal(canRoleAccessModule("Owner/Admin", "finance"), true);
@@ -141,6 +143,37 @@ test("Auto-PO engine supports Mode A (Full Auto-Dispatch) and Mode B (Draft Appr
   const cheesePo = perMaterial.createdPos.find((p) => p.inventoryItemId === "inv-cheese");
   assert.equal(chickenPo.status, "Dispatched");
   assert.equal(cheesePo.status, "Draft (Pending Approval)");
+
+  // ROP modal per-material procurementType + explicit supplier + reorderPointOverride
+  const altSupplier = state.suppliers[state.suppliers.length - 1];
+  const ropConfigured = evaluateAutoPoTriggers({
+    ...baseParams,
+    inventory: state.inventory.filter((i) => i.id === "inv-buns" || i.id === "inv-chicken"),
+    planningMeta: {
+      ...INITIAL_ERP_STATE.planningMeta,
+      "inv-buns": {
+        ...(INITIAL_ERP_STATE.planningMeta["inv-buns"] || {}),
+        reorderPointOverride: 999,
+        planningLeadTimeDays: 3,
+        procurementType: "Automatic Purchase Order to Supplier",
+        autoPoSupplierId: altSupplier.id,
+        autoPoSupplierName: altSupplier.name
+      },
+      "inv-chicken": {
+        ...(INITIAL_ERP_STATE.planningMeta["inv-chicken"] || {}),
+        procurementType: "Draft PO"
+      }
+    },
+    autoPoConfig: { enabled: true, mode: "full_auto_dispatch" }
+  });
+  const bunsPo = ropConfigured.createdPos.find((p) => p.inventoryItemId === "inv-buns");
+  const draftChickenPo = ropConfigured.createdPos.find((p) => p.inventoryItemId === "inv-chicken");
+  assert.ok(bunsPo, "Manual ROP override 999 should trigger Auto-PO for buns");
+  assert.equal(bunsPo.status, "Dispatched");
+  assert.equal(bunsPo.supplierId, altSupplier.id);
+  assert.equal(bunsPo.supplierName, altSupplier.name);
+  assert.ok(draftChickenPo);
+  assert.equal(draftChickenPo.status, "Draft (Pending Approval)");
 });
 
 test("Date-range MRP multiplies daily demand by date span and consolidates by supplier", () => {
@@ -183,3 +216,120 @@ test("Shift Closing Z-Report & Stock-Take Reconciliation calculate variances and
   assert.ok(alerts.some((a) => a.category === "Shift Cash Variance"));
   assert.equal(generateNextTokenNumber([{ tokenNumber: "T-104" }]), "T-105");
 });
+
+test("Material Creation Reorder Feature links supplier and triggers Automatic Purchasing vs Draft Purchasing (Draft PO)", () => {
+  const state = createInitialState();
+  const chosenSupplier = state.suppliers[1] || state.suppliers[0];
+
+  // 1. Automatic Purchasing hitting Reorder Point -> Dispatched PO + WhatsApp/Email dispatch notification
+  const autoValid = validateSingleMaterialEntry(
+    {
+      material: "Smoked Chipotle Sauce",
+      quantity: 8,
+      unit: "L",
+      deliveryDate: "2026-12-20",
+      netPricePkr: 6400,
+      reorderPoint: 12,
+      leadDays: 3,
+      procurementType: "Automatic Purchasing",
+      supplierId: chosenSupplier.id
+    },
+    [],
+    state.suppliers
+  );
+  assert.equal(autoValid.valid, true);
+  assert.equal(autoValid.entry.supplierId, chosenSupplier.id);
+  assert.equal(autoValid.entry.supplierName, chosenSupplier.name);
+  assert.equal(autoValid.entry.reorderPoint, 12);
+  assert.equal(autoValid.entry.leadDays, 3);
+  assert.equal(autoValid.entry.procurementType, "Automatic Purchasing");
+
+  const autoSynced = syncMaterialEntryToInventoryAndAutoPo({
+    entry: autoValid.entry,
+    inventory: state.inventory,
+    suppliers: state.suppliers,
+    erp: INITIAL_ERP_STATE
+  });
+  assert.equal(autoSynced.triggeredPos.length, 1);
+  assert.equal(autoSynced.triggeredPos[0].status, "Dispatched");
+  assert.equal(autoSynced.triggeredPos[0].autoDispatched, true);
+  assert.equal(autoSynced.triggeredPos[0].supplierId, chosenSupplier.id);
+  assert.equal(autoSynced.triggeredPos[0].supplierName, chosenSupplier.name);
+  assert.equal(autoSynced.dispatchNotifications.length, 1);
+  assert.ok(autoSynced.dispatchNotifications[0].whatsappUrl.includes("wa.me/"));
+  assert.ok(autoSynced.dispatchNotifications[0].mailtoUrl.startsWith("mailto:"));
+
+  // 2. Draft Purchasing (Draft PO) hitting Reorder Point -> Draft PO linked to supplier, NOT auto-sent
+  const draftValid = validateSingleMaterialEntry(
+    {
+      material: "Pickled Jalapenos",
+      quantity: 5,
+      unit: "kg",
+      deliveryDate: "2026-12-21",
+      netPricePkr: 3500,
+      reorderPoint: 10,
+      leadDays: 4,
+      procurementType: "Draft Purchasing (Draft PO)",
+      supplierId: chosenSupplier.id
+    },
+    [],
+    state.suppliers
+  );
+  assert.equal(draftValid.valid, true);
+  assert.equal(draftValid.entry.procurementType, "Draft Purchasing (Draft PO)");
+
+  const draftSynced = syncMaterialEntryToInventoryAndAutoPo({
+    entry: draftValid.entry,
+    inventory: state.inventory,
+    suppliers: state.suppliers,
+    erp: INITIAL_ERP_STATE
+  });
+  assert.equal(draftSynced.triggeredPos.length, 1);
+  assert.equal(draftSynced.triggeredPos[0].status, "Draft (Pending Approval)");
+  assert.equal(draftSynced.triggeredPos[0].autoDispatched, false);
+  assert.equal(draftSynced.triggeredPos[0].supplierId, chosenSupplier.id);
+  assert.equal(draftSynced.triggeredPos[0].supplierName, chosenSupplier.name);
+  assert.equal(draftSynced.dispatchNotifications.length, 0);
+
+  // 3. Stock above Reorder Point -> no PO yet; drops to ROP -> triggers Draft PO cleanly
+  const healthyValid = validateSingleMaterialEntry(
+    {
+      material: "Brioche Sesame Glaze",
+      quantity: 25,
+      unit: "L",
+      deliveryDate: "2026-12-22",
+      netPricePkr: 9000,
+      reorderPoint: 10,
+      leadDays: 2,
+      procurementType: "Draft Purchasing (Draft PO)",
+      supplierId: chosenSupplier.id
+    },
+    [],
+    state.suppliers
+  );
+  const healthySynced = syncMaterialEntryToInventoryAndAutoPo({
+    entry: healthyValid.entry,
+    inventory: state.inventory,
+    suppliers: state.suppliers,
+    erp: INITIAL_ERP_STATE
+  });
+  assert.equal(healthySynced.triggeredPos.length, 0);
+
+  // Simulate stock hitting Reorder Point (10 <= 10)
+  const depletedInv = healthySynced.inventory.map((i) =>
+    i.id === healthySynced.inventoryItem.id ? { ...i, currentStock: 10 } : i
+  );
+  const laterTrigger = evaluateAutoPoTriggers({
+    inventory: depletedInv.filter((i) => i.id === healthySynced.inventoryItem.id),
+    planningMeta: healthySynced.erp.planningMeta,
+    purchaseOrders: healthySynced.erp.purchaseOrders,
+    suppliers: state.suppliers,
+    supplierMappings: healthySynced.erp.supplierMappings,
+    autoPoConfig: healthySynced.erp.autoPoConfig
+  });
+  assert.equal(laterTrigger.createdPos.length, 1);
+  assert.equal(laterTrigger.createdPos[0].status, "Draft (Pending Approval)");
+  assert.equal(laterTrigger.createdPos[0].supplierId, chosenSupplier.id);
+  assert.equal(laterTrigger.dispatchNotifications.length, 0);
+});
+

@@ -20,6 +20,7 @@ import {
   convertDraftPoToOfficialPo,
   runFgBasedMrp,
 } from './src/utils/fgMrpEngine.js';
+import { syncMaterialEntryToInventoryAndAutoPo } from './src/utils/erpExtensions.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -225,14 +226,37 @@ app.post('/api/materials', async (req, res) => {
     const result = await withDbLock(async () => {
       const db = await readOrSeedDb();
       const existing = Array.isArray(db.erp.materialEntries) ? db.erp.materialEntries : [];
-      const check = validateSingleMaterialEntry(req.body, existing);
+      const suppliers = Array.isArray(db.store.suppliers) ? db.store.suppliers : [];
+      const check = validateSingleMaterialEntry(req.body, existing, suppliers);
       if (!check.valid) {
         return { status: 400, body: { ok: false, errors: check.errors } };
       }
-      const nextEntries = [check.entry, ...existing];
-      const nextErp = { ...db.erp, materialEntries: nextEntries };
-      await writeDbAtomic(db.store, nextErp);
-      return { status: 201, body: { ok: true, entry: check.entry, materialEntries: nextEntries } };
+      const synced = syncMaterialEntryToInventoryAndAutoPo({
+        entry: check.entry,
+        inventory: db.store.inventory || [],
+        suppliers,
+        erp: db.erp,
+      });
+      const nextEntries = [synced.entry, ...existing];
+      const nextStore = { ...db.store, inventory: synced.inventory };
+      const nextErp = { ...synced.erp, materialEntries: nextEntries };
+      await writeDbAtomic(nextStore, nextErp);
+      return {
+        status: 201,
+        body: {
+          ok: true,
+          entry: synced.entry,
+          materialEntries: nextEntries,
+          inventory: nextStore.inventory,
+          planningMeta: nextErp.planningMeta,
+          supplierMappings: nextErp.supplierMappings,
+          purchaseOrders: nextErp.purchaseOrders,
+          supplierNotifications: nextErp.supplierNotifications,
+          autoPoConfig: nextErp.autoPoConfig,
+          triggeredPos: synced.triggeredPos,
+          dispatchNotifications: synced.dispatchNotifications,
+        },
+      };
     });
     res.status(result.status).json(result.body);
   } catch (err) {
@@ -251,7 +275,8 @@ app.post('/api/materials/import-csv', async (req, res) => {
     const result = await withDbLock(async () => {
       const db = await readOrSeedDb();
       const existing = Array.isArray(db.erp.materialEntries) ? db.erp.materialEntries : [];
-      const parsed = parseAndImportMaterialsCsv(csvText, existing);
+      const suppliers = Array.isArray(db.store.suppliers) ? db.store.suppliers : [];
+      const parsed = parseAndImportMaterialsCsv(csvText, existing, suppliers);
       if (!parsed.ok) {
         return { status: 400, body: parsed };
       }

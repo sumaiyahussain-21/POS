@@ -32,6 +32,7 @@ import {
   runFgBasedMrp
 } from "../../utils/fgMrpEngine";
 import { formatPKR } from "../../utils/storeLogic";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 function FgMrpWorkspace({
   menu = [],
@@ -293,7 +294,7 @@ function FgMrpWorkspace({
               onClick={() => setScreen(sc.id)}
               className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-left border transition-all cursor-pointer ${
                 active
-                  ? "bg-[#1E1B18] text-white border-[#1E1B18] shadow-sm"
+                  ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18] shadow-sm"
                   : "bg-white text-[#433B31] border-[#E7E0D5] hover:border-[#1E1B18]"
               }`}
             >
@@ -407,10 +408,10 @@ function FgMrpWorkspace({
               </div>
 
               <div className="rounded-2xl bg-[#FEF9C3]/55 border border-[#F59E0B]/40 p-4">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#92400E]">Materials to Purchase</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">Materials to Purchase</p>
                 <p
                   data-testid="fgmrp-kpi-to-purchase"
-                  className="font-display text-3xl font-extrabold text-red-700 font-mono tabular-nums mt-1"
+                  className="font-display text-3xl font-extrabold text-[#B91C1C] font-mono tabular-nums mt-1"
                 >
                   {mrpResult.summary.materialsToPurchaseCount}
                 </p>
@@ -456,7 +457,7 @@ function FgMrpWorkspace({
                   <label htmlFor="fgmrp-plant" className="block text-xs font-bold text-[#574E42] mb-1">
                     Kitchen Branch / Plant
                   </label>
-                  <select
+                  <SearchableSelect
                     id="fgmrp-plant"
                     data-testid="fgmrp-plant-select"
                     value={kitchenPlant}
@@ -468,7 +469,7 @@ function FgMrpWorkspace({
                         {p}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
@@ -511,7 +512,7 @@ function FgMrpWorkspace({
                   <label htmlFor="fgmrp-warehouse" className="block text-xs font-bold text-[#574E42] mb-1">
                     Storage / Warehouse Rule
                   </label>
-                  <select
+                  <SearchableSelect
                     id="fgmrp-warehouse"
                     data-testid="fgmrp-warehouse-select"
                     value={warehouseScope}
@@ -523,7 +524,7 @@ function FgMrpWorkspace({
                         {w}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
@@ -551,7 +552,7 @@ function FgMrpWorkspace({
                         type="checkbox"
                         checked={includeScrap}
                         onChange={(e) => setIncludeScrap(e.target.checked)}
-                        className="accent-[#D99116]"
+                        className="accent-[#1E1B18]"
                       />
                       Apply
                     </label>
@@ -580,7 +581,7 @@ function FgMrpWorkspace({
                       type="checkbox"
                       checked={includeConfirmedOrders}
                       onChange={(e) => setIncludeConfirmedOrders(e.target.checked)}
-                      className="accent-[#D99116]"
+                      className="accent-[#1E1B18]"
                     />
                     Confirmed Production Orders
                   </label>
@@ -589,7 +590,7 @@ function FgMrpWorkspace({
                       type="checkbox"
                       checked={includePlannedOrders}
                       onChange={(e) => setIncludePlannedOrders(e.target.checked)}
-                      className="accent-[#D99116]"
+                      className="accent-[#1E1B18]"
                     />
                     Planned Production Orders
                   </label>
@@ -598,7 +599,7 @@ function FgMrpWorkspace({
                       type="checkbox"
                       checked={includeSalesOrders}
                       onChange={(e) => setIncludeSalesOrders(e.target.checked)}
-                      className="accent-[#D99116]"
+                      className="accent-[#1E1B18]"
                     />
                     Uncovered Dine-In / Takeaway / Delivery Orders
                   </label>
@@ -607,7 +608,7 @@ function FgMrpWorkspace({
                       type="checkbox"
                       checked={includeManualPlans}
                       onChange={(e) => setIncludeManualPlans(e.target.checked)}
-                      className="accent-[#D99116]"
+                      className="accent-[#1E1B18]"
                     />
                     Manual Production Plans
                   </label>
@@ -616,7 +617,7 @@ function FgMrpWorkspace({
                       type="checkbox"
                       checked={includeForecasts}
                       onChange={(e) => setIncludeForecasts(e.target.checked)}
-                      className="accent-[#D99116]"
+                      className="accent-[#1E1B18]"
                     />
                     Daily Kitchen Sales Forecast
                   </label>
@@ -678,7 +679,7 @@ function FgMrpWorkspace({
                           className={`h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-mono font-bold shrink-0 ${
                             isDone
                               ? "bg-[#DCFCE7] text-[#15803D]"
-                              : "bg-[#FEF9C3] text-[#92400E]"
+                              : "bg-[#FEF9C3] text-[#B45309]"
                           }`}
                         >
                           {st.step}
@@ -692,7 +693,7 @@ function FgMrpWorkspace({
                         className={`rounded-lg px-2 py-0.5 text-[10px] font-bold shrink-0 ${
                           isDone
                             ? "bg-[#DCFCE7] text-[#15803D]"
-                            : "bg-[#FEF9C3] text-[#92400E]"
+                            : "bg-[#FEF9C3] text-[#B45309]"
                         }`}
                       >
                         {st.status}
@@ -757,7 +758,7 @@ function FgMrpWorkspace({
                       <td className="py-3 px-2.5 text-right font-mono tabular-nums">
                         {fg.plannedProdQty + fg.manualPlanQty + fg.forecastQty}
                       </td>
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums text-[#2563EB]">
+                      <td className="py-3 px-2.5 text-right font-mono tabular-nums text-[#1E1B18]">
                         {fg.salesOrderQty}
                       </td>
                       <td className="py-3 px-2.5 text-right font-mono font-bold tabular-nums text-[#1E1B18]">
@@ -813,7 +814,7 @@ function FgMrpWorkspace({
                                 blocked: Math.max(0, Number(e.target.value) || 0)
                               })
                             }
-                            className="w-11 rounded-lg border border-red-200 bg-red-50/40 px-1 py-1 text-center font-mono text-[11px] text-red-700"
+                            className="w-11 rounded-lg border border-red-200 bg-red-50/40 px-1 py-1 text-center font-mono text-[11px] text-[#B91C1C]"
                             title="Blocked / Rejected FG portions"
                           />
                         </div>
@@ -853,7 +854,7 @@ function FgMrpWorkspace({
                       <td className="py-3 px-2.5 text-right font-mono">
                         {mrpResult.fgRequirements.reduce((s, r) => s + r.plannedProdQty + r.manualPlanQty + r.forecastQty, 0)}
                       </td>
-                      <td className="py-3 px-2.5 text-right font-mono text-[#2563EB]">
+                      <td className="py-3 px-2.5 text-right font-mono text-[#1E1B18]">
                         {mrpResult.fgRequirements.reduce((s, r) => s + r.salesOrderQty, 0)}
                       </td>
                       <td className="py-3 px-2.5 text-right font-mono">
@@ -904,7 +905,7 @@ function FgMrpWorkspace({
                           <span className="rounded bg-[#FAF6EC] border border-[#E7E0D5] px-1.5 py-0.5 text-[10px] font-semibold text-[#574E42]">
                             {plan.variant || "Standard"}
                           </span>
-                          <span className="rounded bg-[#EFF6FF] text-[#1D4ED8] px-1.5 py-0.5 text-[10px] font-bold">
+                          <span className="rounded bg-[#FAF8F4] text-[#1E1B18] px-1.5 py-0.5 text-[10px] font-bold">
                             {plan.sourceType}
                           </span>
                         </div>
@@ -923,8 +924,8 @@ function FgMrpWorkspace({
                           onClick={() => onToggleFgPlanStatus && onToggleFgPlanStatus(plan.id)}
                           className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border cursor-pointer ${
                             isCancelled
-                              ? "border-[#15803D]/30 bg-[#DCFCE7] text-[#15803D]"
-                              : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                              ? "border-[#25D366]/30 bg-[#DCFCE7] text-[#15803D]"
+                              : "border-red-200 bg-red-50 text-[#B91C1C] hover:bg-red-50"
                           }`}
                         >
                           {isCancelled ? "Restore Plan" : "Cancel"}
@@ -947,7 +948,7 @@ function FgMrpWorkspace({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-bold text-[#574E42] mb-1">Menu Dish (FG)</label>
-                  <select
+                  <SearchableSelect
                     data-testid="fg-new-plan-dish"
                     value={newPlanMenuId}
                     onChange={(e) => setNewPlanMenuId(e.target.value)}
@@ -958,12 +959,12 @@ function FgMrpWorkspace({
                         {m.name} ({m.category})
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-[#574E42] mb-1">Demand Source</label>
-                  <select
+                  <SearchableSelect
                     value={newPlanSource}
                     onChange={(e) => setNewPlanSource(e.target.value)}
                     className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs"
@@ -971,12 +972,12 @@ function FgMrpWorkspace({
                     <option value="Confirmed Production Order">Confirmed Production Order</option>
                     <option value="Planned Production Order">Planned Production Order</option>
                     <option value="Manual Plan">Manual Plan</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-[#574E42] mb-1">Food Variant</label>
-                  <select
+                  <SearchableSelect
                     value={newPlanVariant}
                     onChange={(e) => setNewPlanVariant(e.target.value)}
                     className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs"
@@ -986,7 +987,7 @@ function FgMrpWorkspace({
                         {v}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
@@ -1014,7 +1015,7 @@ function FgMrpWorkspace({
 
                 <div>
                   <label className="block text-[11px] font-bold text-[#574E42] mb-1">Alternative BOM</label>
-                  <select
+                  <SearchableSelect
                     value={newPlanBomVersion}
                     onChange={(e) => setNewPlanBomVersion(e.target.value)}
                     className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs"
@@ -1024,12 +1025,12 @@ function FgMrpWorkspace({
                         {b.label}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-[#574E42] mb-1">Kitchen Branch</label>
-                  <select
+                  <SearchableSelect
                     value={newPlanPlant}
                     onChange={(e) => setNewPlanPlant(e.target.value)}
                     className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs"
@@ -1039,7 +1040,7 @@ function FgMrpWorkspace({
                         {p}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
               </div>
 
@@ -1066,12 +1067,12 @@ function FgMrpWorkspace({
               className="rounded-2xl bg-red-50 border border-red-200 p-4 flex flex-wrap items-start justify-between gap-3"
             >
               <div className="flex items-start gap-2.5">
-                <ShieldAlert className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                <ShieldAlert className="h-5 w-5 text-[#B91C1C] shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-xs font-bold text-red-900">
+                  <p className="text-xs font-bold text-[#B91C1C]">
                     {mrpResult.procurementExceptions.length} Procurement Exception(s) Detected
                   </p>
-                  <p className="text-[11px] text-red-800 mt-0.5">
+                  <p className="text-[11px] text-[#B91C1C] mt-0.5">
                     Materials without an approved supplier or valid contracted price are held for manual purchasing review instead of creating invalid Draft POs.
                   </p>
                 </div>
@@ -1079,7 +1080,7 @@ function FgMrpWorkspace({
               <button
                 type="button"
                 onClick={() => setScreen("draftpos")}
-                className="rounded-xl bg-red-700 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                className="rounded-xl bg-red-600 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
               >
                 Review Exceptions
               </button>
@@ -1137,7 +1138,7 @@ function FgMrpWorkspace({
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-[#1E1B18]">{mat.materialName}</span>
                           {mat.hasException && (
-                            <span className="rounded bg-red-100 text-red-700 px-1.5 py-0.5 text-[10px] font-bold">
+                            <span className="rounded bg-red-50 text-[#B91C1C] px-1.5 py-0.5 text-[10px] font-bold">
                               Exception
                             </span>
                           )}
@@ -1162,10 +1163,10 @@ function FgMrpWorkspace({
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-2.5 text-right font-mono tabular-nums text-[#2563EB]">
+                      <td className="py-3.5 px-2.5 text-right font-mono tabular-nums text-[#1E1B18]">
                         +{mat.incomingSupplyQty} {mat.unit}
                         {mat.lateOpenPoQty > 0 && (
-                          <span className="block text-[10px] text-amber-700">
+                          <span className="block text-[10px] text-[#B45309]">
                             ({mat.lateOpenPoQty} late PO excl.)
                           </span>
                         )}
@@ -1175,7 +1176,7 @@ function FgMrpWorkspace({
                       </td>
                       <td
                         className={`py-3.5 px-2.5 text-right font-mono font-extrabold tabular-nums ${
-                          mat.purchaseRequirement > 0 ? "text-red-700" : "text-[#15803D]"
+                          mat.purchaseRequirement > 0 ? "text-[#B91C1C]" : "text-[#15803D]"
                         }`}
                       >
                         {mat.purchaseRequirement > 0 ? `${mat.purchaseRequirement} ${mat.unit}` : "0 (Covered)"}
@@ -1200,7 +1201,7 @@ function FgMrpWorkspace({
                             className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold ${
                               mat.leadTimeFeasible
                                 ? "bg-[#DCFCE7] text-[#15803D]"
-                                : "bg-amber-100 text-amber-800"
+                                : "bg-[#FEF9C3] text-[#B45309]"
                             }`}
                           >
                             {mat.leadTimeFeasible ? "On Time" : "Lead Risk"}
@@ -1330,8 +1331,8 @@ function FgMrpWorkspace({
                                 isConverted
                                   ? "bg-[#DCFCE7] text-[#15803D]"
                                   : isSubmitted
-                                  ? "bg-[#DBEAFE] text-[#1D4ED8]"
-                                  : "bg-[#FEF9C3] text-[#92400E]"
+                                  ? "bg-[#DBEAFE] text-[#1E1B18]"
+                                  : "bg-[#FEF9C3] text-[#B45309]"
                               }`}
                             >
                               {dpo.status}
@@ -1476,7 +1477,7 @@ function FgMrpWorkspace({
                             <button
                               type="button"
                               onClick={() => onDeleteDraftPo && onDeleteDraftPo(dpo.id)}
-                              className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-red-50 cursor-pointer"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               Discard
@@ -1524,8 +1525,8 @@ function FgMrpWorkspace({
           {mrpResult.procurementExceptions.length > 0 && (
             <section className="rounded-2xl bg-white border border-red-200 overflow-hidden">
               <div className="px-5 py-3.5 bg-red-50 border-b border-red-200 flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-red-700" />
-                <h3 className="font-display text-sm font-bold text-red-900">
+                <AlertTriangle className="h-4 w-4 text-[#B91C1C]" />
+                <h3 className="font-display text-sm font-bold text-[#B91C1C]">
                   Procurement Exceptions — Manual Purchasing Review ({mrpResult.procurementExceptions.length})
                 </h3>
               </div>
@@ -1536,9 +1537,9 @@ function FgMrpWorkspace({
                       <p className="font-bold text-[#1E1B18]">
                         {exc.materialName} <span className="font-mono text-[#7A6F5D]">({exc.sku})</span>
                       </p>
-                      <p className="text-red-700">{exc.reason}</p>
+                      <p className="text-[#B91C1C]">{exc.reason}</p>
                     </div>
-                    <span className="font-mono font-bold text-red-800">
+                    <span className="font-mono font-bold text-[#B91C1C]">
                       Shortage: {exc.purchaseRequirement} {exc.unit} · Req {exc.requirementDate}
                     </span>
                   </div>
@@ -1600,7 +1601,7 @@ function FgMrpWorkspace({
                           <p className="font-bold text-[#1E1B18]">
                             {c.dishName}
                             {c.viaSubAssemblyName && (
-                              <span className="ml-1.5 rounded bg-[#EFF6FF] text-[#1D4ED8] px-1.5 py-0.5 text-[10px] font-semibold">
+                              <span className="ml-1.5 rounded bg-[#FAF8F4] text-[#1E1B18] px-1.5 py-0.5 text-[10px] font-semibold">
                                 via SFG: {c.viaSubAssemblyName}
                               </span>
                             )}
@@ -1644,19 +1645,19 @@ function FgMrpWorkspace({
                     </div>
                     <div className="rounded-lg bg-[#FAF8F4] p-2.5 border border-[#EFE9DF]">
                       <span className="text-[10px] text-[#7A6F5D] block font-sans">On-Time Open POs</span>
-                      <strong className="text-[#2563EB]">
+                      <strong className="text-[#1E1B18]">
                         -{drilldownMaterial.eligibleOpenPoQty} {drilldownMaterial.unit}
                       </strong>
                     </div>
                     <div className="rounded-lg bg-[#FAF8F4] p-2.5 border border-[#EFE9DF]">
                       <span className="text-[10px] text-[#7A6F5D] block font-sans">Open PRs + Active DPO</span>
-                      <strong className="text-[#2563EB]">
+                      <strong className="text-[#1E1B18]">
                         -{drilldownMaterial.openPrQty + drilldownMaterial.existingDraftPoQty} {drilldownMaterial.unit}
                       </strong>
                     </div>
                     <div className="rounded-lg bg-[#FEF9C3]/70 p-2.5 border border-[#F59E0B]/40">
-                      <span className="text-[10px] text-[#92400E] block font-sans font-bold">Purchase Requirement</span>
-                      <strong className="text-red-700">
+                      <span className="text-[10px] text-[#B45309] block font-sans font-bold">Purchase Requirement</span>
+                      <strong className="text-[#B91C1C]">
                         {drilldownMaterial.purchaseRequirement} {drilldownMaterial.unit}
                       </strong>
                     </div>
