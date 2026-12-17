@@ -4,12 +4,19 @@ import { createInitialState } from "../data/seedData.js";
 import { INITIAL_ERP_STATE } from "../data/erpSeedData.js";
 import {
   buildOrderDeductionPopupPayload,
+  buildRecipesExcelRows,
   calculateItemWiseSalesAnalysis,
   consumeInventoryBatches,
   createLinkedSalesInvoiceFromOrder,
   getBatchLifecycleStatus,
+  parseAndImportJournalEntriesRows,
   parseAndImportMaterialsCsv,
+  parseAndImportRecipesRows,
+  parseAndImportSalesOrdersRows,
   parseAndImportSupplierCsv,
+  RECIPE_BOM_EXCEL_HEADERS,
+  syncAllDeliveredOrdersToSalesInvoices,
+  syncDeliveredOrderToSalesInvoice,
   validateNewRecipePayload,
   validateSingleMaterialEntry
 } from "./erpAdvancedLogic.js";
@@ -342,3 +349,106 @@ test("Excel Export: buildStyledExcelWorkbook produces prominent highlighted head
   assert.equal(bytes[1], 0x4b); // 'K'
 });
 
+test("Module 14: Recipes & BoM Export/Import uses exact Add New Recipe modal fields", () => {
+  const state = createInitialState();
+  assert.deepEqual(RECIPE_BOM_EXCEL_HEADERS, [
+    "Recipe Name",
+    "Category",
+    "Selling Price (PKR)",
+    "Prep Time (Minutes)",
+    "Description",
+    "Component",
+    "Quantity",
+    "Unit of Measurement"
+  ]);
+
+  const exportedRows = buildRecipesExcelRows(state.menu, state.inventory);
+  assert.ok(exportedRows.length >= state.menu.length);
+  assert.equal(exportedRows[0].length, 8);
+
+  const importRows = [
+    RECIPE_BOM_EXCEL_HEADERS,
+    ["Truffle Smash Burger", "Signature Burgers", "980", "12", "Double smash with truffle glaze", "Chicken Fillets", "0.2", "kg"],
+    ["Truffle Smash Burger", "Signature Burgers", "980", "12", "Double smash with truffle glaze", "Brioche Burger Buns", "1", "pcs"]
+  ];
+  const res = parseAndImportRecipesRows(importRows, state.menu, state.inventory);
+  assert.equal(res.ok, true);
+  assert.equal(res.createdRecipes.length, 1);
+  assert.equal(res.createdRecipes[0].name, "Truffle Smash Burger");
+  assert.equal(res.createdRecipes[0].pricePkr, 980);
+  assert.equal(res.createdRecipes[0].recipe.length, 2);
+  assert.equal(res.createdRecipes[0].recipe[0].inventoryItemId, "inv-chicken");
+});
+
+test("Module 15 & 16: Sales Orders & General Ledger CSV import skip duplicates and validate rows", () => {
+  const state = createInitialState();
+  const erp = structuredClone(INITIAL_ERP_STATE);
+
+  const salesRes = parseAndImportSalesOrdersRows(
+    [
+      ["Order #", "Customer", "Channel", "Items Ordered", "Payment", "Status", "Total (PKR)"],
+      ["ORD-9901", "Bilal Ahmed", "Website", "2x Classic Crispy Zinger", "Cash on Delivery", "Delivered", "1580"],
+      ["ORD-2045", "Duplicate Order", "Website", "1x Classic Crispy Zinger", "Cash", "Pending", "790"]
+    ],
+    state.orders,
+    state.menu
+  );
+  assert.equal(salesRes.ok, true);
+  assert.equal(salesRes.newOrders.length, 1);
+  assert.equal(salesRes.skippedDuplicates, 1);
+  assert.equal(salesRes.newOrders[0].orderNumber, "ORD-9901");
+
+  const glRes = parseAndImportJournalEntriesRows(
+    [
+      ["Entry #", "Date", "Reference", "Description", "Debit Account", "Credit Account", "Amount (PKR)"],
+      ["JE-9901", "2026-12-15", "REF-99", "Imported Cash Sale", "1010 · Cash Drawer", "4000 · Sales Revenue", "4500"]
+    ],
+    erp.journalEntries
+  );
+  assert.equal(glRes.ok, true);
+  assert.equal(glRes.newEntries.length, 1);
+  assert.equal(glRes.newEntries[0].amountPkr, 4500);
+});
+
+test("Module 17: Delivered orders auto-sync to Sales Invoices & Pay with Collect Payment for COD and Paid for Card", () => {
+  const state = createInitialState();
+  const erp = structuredClone(INITIAL_ERP_STATE);
+
+  const codOrder = {
+    id: "ord-cod-1",
+    orderNumber: "ORD-3001",
+    customerName: "Hassan Raza",
+    source: "Website",
+    paymentMethod: "Cash on Delivery",
+    status: "Delivered",
+    totalPkr: 2450,
+    subtotalPkr: 2450,
+    items: [{ menuItemId: "burger-classic-zinger", name: "Classic Crispy Zinger", quantity: 2, pricePkr: 790 }]
+  };
+  const cardOrder = {
+    id: "ord-card-1",
+    orderNumber: "ORD-3002",
+    customerName: "Sara Khan",
+    source: "POS Dine-In",
+    paymentMethod: "Card",
+    status: "Delivered",
+    totalPkr: 1650,
+    subtotalPkr: 1650,
+    items: [{ menuItemId: "burger-classic-zinger", name: "Classic Crispy Zinger", quantity: 2, pricePkr: 790 }]
+  };
+
+  const codSync = syncDeliveredOrderToSalesInvoice(codOrder, erp.salesInvoices, 16);
+  assert.equal(codSync.created, true);
+  assert.equal(codSync.invoice.status, "Unpaid (COD)");
+  assert.equal(codSync.invoice.paidPkr, 0);
+
+  const cardSync = syncDeliveredOrderToSalesInvoice(cardOrder, codSync.nextSalesInvoices, 16);
+  assert.equal(cardSync.created, true);
+  assert.equal(cardSync.invoice.status, "Paid");
+  assert.equal(cardSync.invoice.paidPkr, 1650);
+
+  // Batch sync is idempotent and creates no duplicates
+  const batchAgain = syncAllDeliveredOrdersToSalesInvoices([codOrder, cardOrder], cardSync.nextSalesInvoices, 16);
+  assert.equal(batchAgain.changed, false);
+  assert.equal(batchAgain.createdCount, 0);
+});

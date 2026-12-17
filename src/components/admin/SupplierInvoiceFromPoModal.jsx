@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { calculateSupplierInvoiceTotals } from "../../utils/erpLogic";
 import { formatPKR } from "../../utils/storeLogic";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 function SupplierInvoiceFromPoModal({
   po,
@@ -192,7 +193,7 @@ function SupplierInvoiceFromPoModal({
         <div className="px-6 py-4 bg-white border-b border-[#E7E0D5] flex items-start justify-between gap-4 shrink-0">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/40 px-2 py-0.5 text-[10px] font-mono font-bold text-[#92400E]">
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/40 px-2 py-0.5 text-[10px] font-mono font-bold text-[#B45309]">
                 <FileText className="h-3 w-3" />
                 {po.poNumber}
               </span>
@@ -277,7 +278,7 @@ function SupplierInvoiceFromPoModal({
                 </div>
 
                 {formError && (
-                  <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+                  <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-[#B91C1C]">
                     {formError}
                   </div>
                 )}
@@ -285,7 +286,7 @@ function SupplierInvoiceFromPoModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="modal-inv-num" className="block font-bold text-[#574E42] mb-1">
-                      Supplier Invoice # <span className="text-red-600">*</span>
+                      Supplier Invoice # <span className="text-[#B91C1C]">*</span>
                     </label>
                     <input
                       id="modal-inv-num"
@@ -316,7 +317,7 @@ function SupplierInvoiceFromPoModal({
                       Supplier Discount
                     </label>
                     <div className="flex gap-1.5">
-                      <select
+                      <SearchableSelect
                         aria-label="Supplier Discount Type"
                         data-testid="modal-discount-type"
                         value={discountType}
@@ -328,7 +329,7 @@ function SupplierInvoiceFromPoModal({
                       >
                         <option value="flat">PKR</option>
                         <option value="percent">%</option>
-                      </select>
+                      </SearchableSelect>
                       <input
                         id="modal-inv-disc"
                         data-testid="modal-discount-value"
@@ -340,7 +341,7 @@ function SupplierInvoiceFromPoModal({
                           setDiscountValue(e.target.value);
                           setFinalBillOverride("");
                         }}
-                        className="flex-1 min-w-0 rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-mono font-bold text-emerald-700"
+                        className="flex-1 min-w-0 rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-mono font-bold text-[#15803D]"
                       />
                     </div>
                   </div>
@@ -350,7 +351,7 @@ function SupplierInvoiceFromPoModal({
                       Supplier Tax / GST
                     </label>
                     <div className="flex gap-1.5">
-                      <select
+                      <SearchableSelect
                         aria-label="Supplier Tax Type"
                         data-testid="modal-tax-type"
                         value={taxType}
@@ -362,7 +363,7 @@ function SupplierInvoiceFromPoModal({
                       >
                         <option value="percent">%</option>
                         <option value="flat">PKR</option>
-                      </select>
+                      </SearchableSelect>
                       <input
                         id="modal-inv-tax"
                         data-testid="modal-tax-value"
@@ -382,7 +383,7 @@ function SupplierInvoiceFromPoModal({
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label htmlFor="modal-final-bill" className="font-bold text-[#574E42]">
-                        Final Bill Amount (PKR) <span className="text-red-600">*</span>
+                        Final Bill Amount (PKR) <span className="text-[#B91C1C]">*</span>
                       </label>
                       {finalBillOverride !== "" && (
                         <button
@@ -428,7 +429,7 @@ function SupplierInvoiceFromPoModal({
                       Subtotal: <strong className="font-mono">{formatPKR(poSubtotal)}</strong>
                     </span>
                     <span className="text-[#9E9589]">−</span>
-                    <span className="text-emerald-700">
+                    <span className="text-[#15803D]">
                       Discount: <strong className="font-mono">{formatPKR(calculatedTotals.discountPkr)}</strong>
                     </span>
                     <span className="text-[#9E9589]">+</span>
@@ -473,13 +474,13 @@ function SupplierInvoiceFromPoModal({
         {step === "saved" && savedInvoice && (
           <div className="flex-1 flex flex-col min-h-0" data-testid="modal-invoice-saved-view">
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-              <div className="rounded-2xl bg-[#DCFCE7] border border-[#15803D]/25 p-4 flex items-start gap-3">
+              <div className="rounded-2xl bg-[#DCFCE7] border border-[#25D366]/25 p-4 flex items-start gap-3">
                 <CheckCircle2 className="h-5 w-5 text-[#15803D] shrink-0 mt-0.5" />
                 <div className="text-xs">
-                  <p className="font-display text-sm font-bold text-[#14532D]">
+                  <p className="font-display text-sm font-bold text-[#15803D]">
                     Invoice {savedInvoice.invoiceNumber} Saved to Supplier Bills &amp; AP!
                   </p>
-                  <p className="text-[#166534] mt-0.5">
+                  <p className="text-[#15803D] mt-0.5">
                     Linked to <strong>{po.poNumber}</strong> ({savedInvoice.supplierName}). You can record payment right now or manage it anytime under{" "}
                     <strong>Finance &amp; Accounts → Supplier Bills &amp; AP</strong>.
                   </p>
@@ -493,7 +494,7 @@ function SupplierInvoiceFromPoModal({
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase text-[#7A6F5D] block">Discount</span>
-                  <strong className="font-mono text-sm text-emerald-700">
+                  <strong className="font-mono text-sm text-[#15803D]">
                     - {formatPKR(savedInvoice.discountPkr || 0)}
                   </strong>
                 </div>
@@ -578,7 +579,7 @@ function SupplierInvoiceFromPoModal({
               <div className="rounded-xl bg-white border border-[#E7E0D5] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label htmlFor="modal-pay-amount" className="block font-bold text-[#574E42] mb-1">
-                    Payment Amount (PKR) <span className="text-red-600">*</span>
+                    Payment Amount (PKR) <span className="text-[#B91C1C]">*</span>
                   </label>
                   <input
                     id="modal-pay-amount"
@@ -597,7 +598,7 @@ function SupplierInvoiceFromPoModal({
                   <label htmlFor="modal-pay-method" className="block font-bold text-[#574E42] mb-1">
                     Payment Method
                   </label>
-                  <select
+                  <SearchableSelect
                     id="modal-pay-method"
                     data-testid="modal-pay-method-select"
                     value={payMethod}
@@ -611,14 +612,14 @@ function SupplierInvoiceFromPoModal({
                     <option value="Bank Transfer">Bank Transfer (IBFT / Raast)</option>
                     <option value="Cash">Cash</option>
                     <option value="Cheque">Cheque</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
                   <label htmlFor="modal-pay-account" className="block font-bold text-[#574E42] mb-1">
                     Paid From Account
                   </label>
-                  <select
+                  <SearchableSelect
                     id="modal-pay-account"
                     value={payMethod === "Cash" ? "Cash Drawer" : payAccount}
                     onChange={(e) => setPayAccount(e.target.value)}
@@ -627,7 +628,7 @@ function SupplierInvoiceFromPoModal({
                   >
                     <option value="Meezan Bank Main">Meezan Bank Main</option>
                     <option value="Cash Drawer">Cash Drawer</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
@@ -657,7 +658,7 @@ function SupplierInvoiceFromPoModal({
               <button
                 type="submit"
                 data-testid="modal-confirm-payment-btn"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#15803D] hover:bg-[#166534] px-5 py-2.5 text-xs font-bold text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] px-5 py-2.5 text-xs font-bold text-white cursor-pointer"
               >
                 <Wallet className="h-4 w-4" />
                 Confirm &amp; Record Payment

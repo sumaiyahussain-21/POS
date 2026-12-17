@@ -180,3 +180,95 @@ export function downloadStyledExcelSheet({
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return safeName;
 }
+
+/**
+ * Reads an uploaded .csv, .xlsx, or .xls file into a 2D array of string rows.
+ * Automatically skips a single-cell report title banner row (e.g. Row 1 of BiteFlow
+ * styled Excel exports) so exported .xlsx files can be imported right back without editing.
+ */
+export async function readSpreadsheetFileAsRows(file) {
+  if (!file) return [];
+  const name = String(file.name || "").toLowerCase();
+  let rawRows = [];
+
+  if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+    const buffer = await file.arrayBuffer();
+    const wb = XLSX.read(buffer, { type: "array" });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName) return [];
+    const ws = wb.Sheets[firstSheetName];
+    rawRows = XLSX.utils
+      .sheet_to_json(ws, { header: 1, defval: "" })
+      .map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? "").trim()) : []))
+      .filter((r) => r.some((c) => c !== ""));
+  } else {
+    const text = await file.text();
+    const clean = String(text || "").replace(/^\uFEFF/, "").trim();
+    if (!clean) return [];
+    let row = [];
+    let cell = "";
+    let inQuotes = false;
+    for (let i = 0; i < clean.length; i += 1) {
+      const ch = clean[i];
+      const next = clean[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          cell += '"';
+          i += 1;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          cell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        row.push(cell.trim());
+        cell = "";
+      } else if (ch === "\r" && next === "\n") {
+        row.push(cell.trim());
+        if (row.some((c) => c !== "")) rawRows.push(row);
+        row = [];
+        cell = "";
+        i += 1;
+      } else if (ch === "\n" || ch === "\r") {
+        row.push(cell.trim());
+        if (row.some((c) => c !== "")) rawRows.push(row);
+        row = [];
+        cell = "";
+      } else {
+        cell += ch;
+      }
+    }
+    row.push(cell.trim());
+    if (row.some((c) => c !== "")) rawRows.push(row);
+  }
+
+  // If Row 1 is a single-cell title banner (e.g., "BiteFlow Burgers — ... · Exported 2026-12-15")
+  // and Row 2 has multiple non-empty header columns, strip Row 1 so Row 2 becomes headers.
+  if (rawRows.length >= 2) {
+    const row0NonEmpty = rawRows[0].filter((c) => c !== "").length;
+    const row1NonEmpty = rawRows[1].filter((c) => c !== "").length;
+    if (row0NonEmpty === 1 && row1NonEmpty >= 2) {
+      return rawRows.slice(1);
+    }
+  }
+  return rawRows;
+}
+
+/**
+ * Converts a 2D array of rows into RFC-4180 CSV text (for handing .xlsx uploads to existing CSV APIs).
+ */
+export function rowsToCsvText(rows = []) {
+  return rows
+    .map((row) =>
+      row
+        .map((cell) => {
+          const s = String(cell ?? "");
+          return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        })
+        .join(",")
+    )
+    .join("\n");
+}
+

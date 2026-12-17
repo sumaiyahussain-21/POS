@@ -30,14 +30,22 @@ import {
   computeShiftClosingSummary,
   deductFefoBatches,
   evaluateAutoPoTriggers,
-  generateNextTokenNumber
+  generateNextTokenNumber,
+  isAutomaticProcurementType,
+  syncMaterialEntryToInventoryAndAutoPo
 } from "./utils/erpExtensions";
 import {
   buildOrderDeductionPopupPayload,
   consumeInventoryBatches,
   createLinkedSalesInvoiceFromOrder,
+  getPaymentDestinationForMethod,
+  parseAndImportJournalEntriesRows,
   parseAndImportMaterialsCsv,
+  parseAndImportRecipesRows,
+  parseAndImportSalesOrdersRows,
   parseAndImportSupplierCsv,
+  syncAllDeliveredOrdersToSalesInvoices,
+  syncDeliveredOrderToSalesInvoice,
   validateNewRecipePayload,
   validateSingleMaterialEntry
 } from "./utils/erpAdvancedLogic";
@@ -198,6 +206,24 @@ function App() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
+
+  // Automatically ensure every Delivered Sales Order has a synced invoice on Sales Invoices & Pay
+  useEffect(() => {
+    const delivered = (state.orders || []).filter((o) => o.status === "Delivered");
+    if (delivered.length === 0) return;
+    setErp((prev) => {
+      const syncRes = syncAllDeliveredOrdersToSalesInvoices(
+        state.orders,
+        prev.salesInvoices || [],
+        prev.systemSettings?.taxRatePct ?? 16
+      );
+      if (!syncRes.changed) return prev;
+      return {
+        ...prev,
+        salesInvoices: syncRes.nextSalesInvoices
+      };
+    });
+  }, [state.orders]);
 
   const showToast = (tone, title, detail, actionLabel, onAction) => {
     const id = Date.now();
@@ -584,6 +610,7 @@ function App() {
         batches: nextBatches,
         planningMeta: nextPlanningMeta,
         purchaseOrders: autoRes.nextPos,
+        supplierNotifications: autoRes.nextSupplierNotifications,
         autoPoConfig: {
           ...(prev.autoPoConfig || {}),
           lastRunAt: autoRes.created.length ? nowIso : prev.autoPoConfig?.lastRunAt,
@@ -627,9 +654,16 @@ function App() {
 
   // ---- CRITICAL END-TO-END AUTOMATION: Order Completion → Recipe + Modifier Deduction → FEFO Batches → Multi-Location Stock → Auto-ROP / Auto-PO → Automated GL ----
   const runAutoPoTriggerCheck = (nextInventory, currentErp) => {
-    const cfg = currentErp.autoPoConfig || { enabled: true, mode: "draft_approval" };
-    if (cfg.enabled === false) return { nextPos: currentErp.purchaseOrders || [], created: [] };
-    const { createdPos = [] } = evaluateAutoPoTriggers({
+    const cfg = currentErp.autoPoConfig || { enabled: true, mode: "draft_approval", dispatchWhatsApp: true };
+    if (cfg.enabled === false) {
+      return {
+        nextPos: currentErp.purchaseOrders || [],
+        created: [],
+        dispatchNotifications: [],
+        nextSupplierNotifications: currentErp.supplierNotifications || []
+      };
+    }
+    const { createdPos = [], dispatchNotifications = [] } = evaluateAutoPoTriggers({
       inventory: nextInventory,
       planningMeta: currentErp.planningMeta || {},
       purchaseOrders: currentErp.purchaseOrders || [],
@@ -637,10 +671,19 @@ function App() {
       supplierMappings: currentErp.supplierMappings || [],
       autoPoConfig: cfg
     });
-    if (createdPos.length === 0) return { nextPos: currentErp.purchaseOrders || [], created: [] };
+    if (createdPos.length === 0) {
+      return {
+        nextPos: currentErp.purchaseOrders || [],
+        created: [],
+        dispatchNotifications: [],
+        nextSupplierNotifications: currentErp.supplierNotifications || []
+      };
+    }
     return {
       nextPos: [...createdPos, ...(currentErp.purchaseOrders || [])],
-      created: createdPos
+      created: createdPos,
+      dispatchNotifications,
+      nextSupplierNotifications: [...dispatchNotifications, ...(currentErp.supplierNotifications || [])]
     };
   };
 
@@ -773,12 +816,23 @@ function App() {
               ]
             : prev.journalEntries;
 
+        const syncedInvRes =
+          nextStatus === "Delivered" && targetOrder
+            ? syncDeliveredOrderToSalesInvoice(
+                { ...targetOrder, status: "Delivered" },
+                prev.salesInvoices || [],
+                prev.systemSettings?.taxRatePct ?? 16
+              )
+            : { created: false, invoice: null, nextSalesInvoices: prev.salesInvoices || [] };
+
         return {
           ...prev,
           batches: nextBatches,
           planningMeta: nextPlanningMeta,
           purchaseOrders: autoRes.nextPos,
+          supplierNotifications: autoRes.nextSupplierNotifications,
           journalEntries: nextJournal,
+          salesInvoices: syncedInvRes.nextSalesInvoices,
           autoPoConfig: {
             ...(prev.autoPoConfig || {}),
             lastRunAt: autoCreatedPos.length ? new Date().toISOString() : prev.autoPoConfig?.lastRunAt,
@@ -1474,6 +1528,7 @@ function App() {
     setErp((prev) => ({
       ...prev,
       purchaseOrders: res.nextPos,
+      supplierNotifications: res.nextSupplierNotifications,
       autoPoConfig: {
         ...(prev.autoPoConfig || {}),
         lastRunAt: new Date().toISOString(),
@@ -1488,18 +1543,65 @@ function App() {
         ].slice(0, 25)
       }
     }));
-    showToast("emerald", `${res.created.length} Auto-PO(s) Generated`, "Created Direct Purchase Orders for all below-ROP materials.");
+    const dispatchedCount = res.created.filter((p) => p.autoDispatched).length;
+    const draftCount = res.created.length - dispatchedCount;
+    showToast(
+      "emerald",
+      `${res.created.length} Reorder PO(s) Generated`,
+      `${dispatchedCount} auto-sent via WhatsApp/Email · ${draftCount} saved as Draft PO (not auto-sent).`
+    );
   };
 
   // ---- Sales Invoices, Shift Z-Report, eCommerce, Inventory Extended, Finance, AI & System Admin Handlers ----
   const handleRecordInvoicePayment = (invoiceId) => {
-    setErp((prev) => ({
-      ...prev,
-      salesInvoices: (prev.salesInvoices || []).map((inv) =>
-        inv.id === invoiceId ? { ...inv, paidPkr: inv.totalPkr, status: "Paid" } : inv
-      )
-    }));
-    showToast("emerald", "Customer Payment Collected", "Sales invoice marked as Paid.");
+    const targetInv = (erp.salesInvoices || []).find((inv) => inv.id === invoiceId);
+    const dest = getPaymentDestinationForMethod(targetInv?.paymentMethod || "Cash");
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
+
+    setErp((prev) => {
+      const matched = (prev.salesInvoices || []).find((inv) => inv.id === invoiceId);
+      const collectedAmount = matched ? Math.max(0, (matched.totalPkr || 0) - (matched.paidPkr || 0)) : 0;
+      const nextSalesInvoices = (prev.salesInvoices || []).map((inv) =>
+        inv.id === invoiceId
+          ? {
+              ...inv,
+              paidPkr: inv.totalPkr,
+              status: "Paid",
+              paidAt: nowIso,
+              paymentDestination: dest.label
+            }
+          : inv
+      );
+
+      const nextJournal =
+        matched && collectedAmount > 0
+          ? [
+              {
+                id: `je-sinv-pay-${Date.now()}`,
+                entryNumber: `JE-${Date.now().toString().slice(-6)}`,
+                date: today,
+                reference: matched.invoiceNumber || matched.orderNumber,
+                description: `Customer Payment Collected — ${matched.customerName} (#${matched.orderNumber})`,
+                debitAccount: dest.glAccount,
+                creditAccount: "4000 · Restaurant Sales Revenue",
+                amountPkr: collectedAmount
+              },
+              ...(prev.journalEntries || [])
+            ]
+          : prev.journalEntries || [];
+
+      return {
+        ...prev,
+        salesInvoices: nextSalesInvoices,
+        journalEntries: nextJournal
+      };
+    });
+    showToast(
+      "emerald",
+      "Customer Payment Collected",
+      `Sales invoice marked as Paid and posted to ${dest.label} (GL synced).`
+    );
   };
 
   const handleCloseShiftZReport = (shiftId, countedCashPkr, notes) => {
@@ -1583,31 +1685,62 @@ function App() {
       erp.planningMeta?.[inventoryItemId]?.avgUnitCostPkr ??
       result.updatedItem.unitCostEstimatePkr;
     const lossVal = Math.round(quantityLost * rate);
-    setErp((prev) => ({
-      ...prev,
-      batches: deductFefoBatches(prev.batches || [], inventoryItemId, quantityLost),
-      journalEntries: [
-        {
-          id: `je-wst-${Date.now()}`,
-          entryNumber: `JE-${Date.now().toString().slice(-6)}`,
-          date: new Date().toISOString().slice(0, 10),
-          reference: `WST-${Date.now().toString().slice(-4)}`,
-          description: `Kitchen Wastage (${reason}) — ${result.updatedItem.name}`,
-          debitAccount: "5150 · Wastage & Spoilage Expense",
-          creditAccount: "1200 · Kitchen Inventory",
-          amountPkr: lossVal
+    let triggeredWastagePos = [];
+    setErp((prev) => {
+      const autoRes = runAutoPoTriggerCheck(result.inventory, prev);
+      triggeredWastagePos = autoRes.created;
+      const nowIso = new Date().toISOString();
+      const autoLogs =
+        autoRes.created.length > 0
+          ? [
+              ...autoRes.created.map((p) => ({
+                id: `log-${Date.now()}-${p.id}`,
+                poNumber: p.poNumber,
+                summary: `Wastage ROP Trigger → ${p.materialName} (${p.orderedQuantity} ${p.unit}) [${p.status}]`,
+                timestamp: nowIso
+              })),
+              ...(prev.autoPoConfig?.executionLog || [])
+            ].slice(0, 25)
+          : prev.autoPoConfig?.executionLog || [];
+      return {
+        ...prev,
+        batches: deductFefoBatches(prev.batches || [], inventoryItemId, quantityLost),
+        purchaseOrders: autoRes.nextPos,
+        supplierNotifications: autoRes.nextSupplierNotifications,
+        autoPoConfig: {
+          ...(prev.autoPoConfig || {}),
+          lastRunAt: autoRes.created.length ? nowIso : prev.autoPoConfig?.lastRunAt,
+          executionLog: autoLogs
         },
-        ...(prev.journalEntries || [])
-      ]
-    }));
+        journalEntries: [
+          {
+            id: `je-wst-${Date.now()}`,
+            entryNumber: `JE-${Date.now().toString().slice(-6)}`,
+            date: new Date().toISOString().slice(0, 10),
+            reference: `WST-${Date.now().toString().slice(-4)}`,
+            description: `Kitchen Wastage (${reason}) — ${result.updatedItem.name}`,
+            debitAccount: "5150 · Wastage & Spoilage Expense",
+            creditAccount: "1200 · Kitchen Inventory",
+            amountPkr: lossVal
+          },
+          ...(prev.journalEntries || [])
+        ]
+      };
+    });
     setHighlights((prev) => ({
       ...prev,
       [result.updatedItem.id]: { itemId: result.updatedItem.id, direction: "down", timestamp: Date.now() }
     }));
+    const poNotice =
+      triggeredWastagePos.length > 0
+        ? triggeredWastagePos[0].autoDispatched
+          ? ` · Auto-PO ${triggeredWastagePos[0].poNumber} dispatched via WhatsApp/Email.`
+          : ` · Draft PO ${triggeredWastagePos[0].poNumber} created (not auto-sent).`
+        : "";
     showToast(
       "alert",
       `Wastage Logged: -${formatStockQuantity(quantityLost, result.updatedItem.unit)} ${result.updatedItem.name}`,
-      `Reason: ${reason} · Posted PKR ${lossVal.toLocaleString()} to P&L Wastage Expense.`
+      `Reason: ${reason} · Posted PKR ${lossVal.toLocaleString()} to P&L Wastage Expense.${poNotice}`
     );
   };
 
@@ -1620,43 +1753,66 @@ function App() {
     setState((prev) => ({ ...prev, inventory: nextInv }));
     const today = new Date().toISOString().slice(0, 10);
     const stNum = `ST-${Date.now().toString().slice(-5)}`;
-    setErp((prev) => ({
-      ...prev,
-      stockTakes: [
-        {
-          id: `st-${Date.now()}`,
-          stockTakeNumber: stNum,
-          date: today,
-          location,
-          countedBy: state.adminUser?.name || "Storekeeper",
-          itemsAdjusted: varianceResult.changedCount,
-          netVariancePkr: varianceResult.totalVarianceValuePkr
-        },
-        ...(prev.stockTakes || [])
-      ],
-      journalEntries:
-        varianceResult.totalVarianceValuePkr !== 0
+    setErp((prev) => {
+      const autoRes = runAutoPoTriggerCheck(nextInv, prev);
+      const nowIso = new Date().toISOString();
+      const autoLogs =
+        autoRes.created.length > 0
           ? [
-              {
-                id: `je-st-${Date.now()}`,
-                entryNumber: `JE-${Date.now().toString().slice(-6)}`,
-                date: today,
-                reference: stNum,
-                description: `Physical Stock-Take Reconciliation (${location})`,
-                debitAccount:
-                  varianceResult.totalVarianceValuePkr < 0
-                    ? "5160 · Inventory Variance Loss"
-                    : "1200 · Kitchen Inventory",
-                creditAccount:
-                  varianceResult.totalVarianceValuePkr < 0
-                    ? "1200 · Kitchen Inventory"
-                    : "5160 · Inventory Variance Gain",
-                amountPkr: Math.abs(varianceResult.totalVarianceValuePkr)
-              },
-              ...(prev.journalEntries || [])
-            ]
-          : prev.journalEntries
-    }));
+              ...autoRes.created.map((p) => ({
+                id: `log-${Date.now()}-${p.id}`,
+                poNumber: p.poNumber,
+                summary: `Stock-Take ROP Trigger → ${p.materialName} (${p.orderedQuantity} ${p.unit}) [${p.status}]`,
+                timestamp: nowIso
+              })),
+              ...(prev.autoPoConfig?.executionLog || [])
+            ].slice(0, 25)
+          : prev.autoPoConfig?.executionLog || [];
+      return {
+        ...prev,
+        purchaseOrders: autoRes.nextPos,
+        supplierNotifications: autoRes.nextSupplierNotifications,
+        autoPoConfig: {
+          ...(prev.autoPoConfig || {}),
+          lastRunAt: autoRes.created.length ? nowIso : prev.autoPoConfig?.lastRunAt,
+          executionLog: autoLogs
+        },
+        stockTakes: [
+          {
+            id: `st-${Date.now()}`,
+            stockTakeNumber: stNum,
+            date: today,
+            location,
+            countedBy: state.adminUser?.name || "Storekeeper",
+            itemsAdjusted: varianceResult.changedCount,
+            netVariancePkr: varianceResult.totalVarianceValuePkr
+          },
+          ...(prev.stockTakes || [])
+        ],
+        journalEntries:
+          varianceResult.totalVarianceValuePkr !== 0
+            ? [
+                {
+                  id: `je-st-${Date.now()}`,
+                  entryNumber: `JE-${Date.now().toString().slice(-6)}`,
+                  date: today,
+                  reference: stNum,
+                  description: `Physical Stock-Take Reconciliation (${location})`,
+                  debitAccount:
+                    varianceResult.totalVarianceValuePkr < 0
+                      ? "5160 · Inventory Variance Loss"
+                      : "1200 · Kitchen Inventory",
+                  creditAccount:
+                    varianceResult.totalVarianceValuePkr < 0
+                      ? "1200 · Kitchen Inventory"
+                      : "5160 · Inventory Variance Gain",
+                  amountPkr: Math.abs(varianceResult.totalVarianceValuePkr)
+                },
+                ...(prev.journalEntries || [])
+              ]
+            : prev.journalEntries
+      };
+    });
     showToast("emerald", `${stNum} Reconciled`, `Adjusted ${varianceResult.changedCount} SKU(s) & posted GL entry.`);
   };
 
@@ -1686,6 +1842,10 @@ function App() {
   };
 
   const handleUpdateRopRule = (itemId, updates) => {
+    const matchedSupplier = updates.autoPoSupplierId
+      ? state.suppliers.find((s) => s.id === updates.autoPoSupplierId)
+      : null;
+
     setErp((prev) => {
       const current = prev.planningMeta?.[itemId] || {
         inventoryItemId: itemId,
@@ -1694,12 +1854,27 @@ function App() {
         safetyBufferValue: 1.25,
         safetyStock: 5
       };
-      const merged = { ...current, ...updates };
-      const nextRop = calculateReorderPoint(
+      const merged = {
+        ...current,
+        ...updates,
+        ...(updates.procurementType === "Draft PO"
+          ? { autoPoSupplierId: "", autoPoSupplierName: "" }
+          : matchedSupplier
+            ? { autoPoSupplierId: matchedSupplier.id, autoPoSupplierName: matchedSupplier.name }
+            : {})
+      };
+      const computedRop = calculateReorderPoint(
         merged.avgDailyConsumption,
         merged.planningLeadTimeDays,
         merged.safetyBufferValue ?? 1.25
       );
+      const nextRop =
+        merged.reorderPointOverride !== undefined &&
+        merged.reorderPointOverride !== null &&
+        Number(merged.reorderPointOverride) > 0
+          ? Number(merged.reorderPointOverride)
+          : computedRop;
+
       setState((sPrev) => ({
         ...sPrev,
         inventory: sPrev.inventory.map((i) =>
@@ -1707,13 +1882,47 @@ function App() {
             ? {
                 ...i,
                 reorderLevel: nextRop,
-                leadDays: merged.planningLeadTimeDays ?? i.leadDays
+                leadDays: merged.planningLeadTimeDays ?? i.leadDays,
+                ...(merged.procurementType === "Automatic Purchase Order to Supplier" && matchedSupplier
+                  ? { supplierId: matchedSupplier.id, supplierName: matchedSupplier.name }
+                  : {})
               }
             : i
         )
       }));
-      return { ...prev, planningMeta: { ...prev.planningMeta, [itemId]: merged } };
+
+      const nextAutoPoConfig = { ...(prev.autoPoConfig || {}) };
+      if (merged.procurementType) {
+        const mappedMode =
+          merged.procurementType === "Automatic Purchase Order to Supplier"
+            ? "full_auto_dispatch"
+            : "draft_approval";
+        nextAutoPoConfig.applyMode = "per-material";
+        nextAutoPoConfig.perMaterialModes = {
+          ...(nextAutoPoConfig.perMaterialModes || {}),
+          [itemId]: mappedMode
+        };
+      }
+
+      return {
+        ...prev,
+        planningMeta: { ...prev.planningMeta, [itemId]: merged },
+        autoPoConfig: nextAutoPoConfig
+      };
     });
+
+    if (updates.showSavedToast) {
+      const invItem = state.inventory.find((i) => i.id === itemId);
+      const modeDesc =
+        updates.procurementType === "Automatic Purchase Order to Supplier"
+          ? `Auto-PO → ${matchedSupplier?.name || updates.autoPoSupplierName || "Assigned Supplier"}`
+          : "Draft PO (Admin Approval)";
+      showToast(
+        "emerald",
+        "Reorder Rule Saved",
+        `${invItem?.name || "Material"} updated · ${modeDesc}.`
+      );
+    }
   };
 
   // ---- Finance, Suppliers, AI & System Admin Handlers ----
@@ -2202,6 +2411,39 @@ function App() {
     }
   };
 
+  const handleImportRecipesRows = (rows, fileName) => {
+    const parsed = parseAndImportRecipesRows(rows, state.menu, state.inventory);
+    if (!parsed.ok) return parsed;
+    setState((prev) => ({
+      ...prev,
+      menu: parsed.nextMenu
+    }));
+    showToast("emerald", "Recipes & BoM Imported", `${parsed.summary} (${fileName})`);
+    return parsed;
+  };
+
+  const handleImportSalesOrdersRows = (rows, fileName) => {
+    const parsed = parseAndImportSalesOrdersRows(rows, state.orders, state.menu);
+    if (!parsed.ok) return parsed;
+    setState((prev) => ({
+      ...prev,
+      orders: [...parsed.newOrders, ...prev.orders]
+    }));
+    showToast("emerald", "Sales Orders Imported", `${parsed.summary} (${fileName})`);
+    return parsed;
+  };
+
+  const handleImportJournalEntries = (rows, fileName) => {
+    const parsed = parseAndImportJournalEntriesRows(rows, erp.journalEntries || []);
+    if (!parsed.ok) return parsed;
+    setErp((prev) => ({
+      ...prev,
+      journalEntries: [...parsed.newEntries, ...(prev.journalEntries || [])]
+    }));
+    showToast("emerald", "General Ledger Imported", `${parsed.summary} (${fileName})`);
+    return parsed;
+  };
+
   const handleImportSuppliersCsv = async (csvText, fileName) => {
     await flushStateBeforeApiCall();
     try {
@@ -2250,25 +2492,62 @@ function App() {
       });
       const data = await resp.json();
       if (resp.ok && data?.ok) {
+        if (Array.isArray(data.inventory)) {
+          setState((prev) => ({ ...prev, inventory: data.inventory }));
+        }
         setErp((prev) => ({
           ...prev,
           materialEntries: Array.isArray(data.materialEntries)
             ? data.materialEntries
-            : [data.entry, ...(prev.materialEntries || [])]
+            : [data.entry, ...(prev.materialEntries || [])],
+          planningMeta: data.planningMeta || prev.planningMeta,
+          supplierMappings: Array.isArray(data.supplierMappings) ? data.supplierMappings : prev.supplierMappings,
+          purchaseOrders: Array.isArray(data.purchaseOrders) ? data.purchaseOrders : prev.purchaseOrders,
+          supplierNotifications: Array.isArray(data.supplierNotifications)
+            ? data.supplierNotifications
+            : prev.supplierNotifications,
+          autoPoConfig: data.autoPoConfig || prev.autoPoConfig
         }));
-        showToast("emerald", "Material Created", `"${data.entry?.material}" added to Material Creation.`);
+        const triggered = Array.isArray(data.triggeredPos) && data.triggeredPos.length > 0 ? data.triggeredPos[0] : null;
+        if (triggered) {
+          showToast(
+            triggered.autoDispatched ? "emerald" : "alert",
+            triggered.autoDispatched ? `Auto-PO ${triggered.poNumber} Sent` : `Draft PO ${triggered.poNumber} Created`,
+            triggered.autoDispatched
+              ? `"${data.entry?.material}" hit ROP → PO sent to ${triggered.supplierName} via WhatsApp / Email.`
+              : `"${data.entry?.material}" hit ROP → Draft PO created for ${triggered.supplierName} (not auto-sent).`
+          );
+        } else {
+          showToast(
+            "emerald",
+            "Material Created",
+            `"${data.entry?.material}" saved (${data.entry?.procurementType} · Supplier: ${data.entry?.supplierName}).`
+          );
+        }
         return data;
       }
       return { ok: false, errors: data?.errors || ["Failed to add material record."] };
     } catch {
-      const check = validateSingleMaterialEntry(payload, erp.materialEntries || []);
+      const check = validateSingleMaterialEntry(payload, erp.materialEntries || [], state.suppliers);
       if (!check.valid) return { ok: false, errors: check.errors };
+      const synced = syncMaterialEntryToInventoryAndAutoPo({
+        entry: check.entry,
+        inventory: state.inventory,
+        suppliers: state.suppliers,
+        erp
+      });
+      setState((prev) => ({ ...prev, inventory: synced.inventory }));
       setErp((prev) => ({
-        ...prev,
-        materialEntries: [check.entry, ...(prev.materialEntries || [])]
+        ...synced.erp,
+        materialEntries: [synced.entry, ...(prev.materialEntries || [])]
       }));
-      showToast("emerald", "Material Created (Local)", `"${check.entry.material}" saved locally.`);
-      return { ok: true, entry: check.entry };
+      const triggered = synced.triggeredPos?.[0] || null;
+      showToast(
+        "emerald",
+        triggered ? `Material Saved & ${triggered.poNumber} Triggered` : "Material Created (Local)",
+        `"${synced.entry.material}" saved locally (${synced.entry.procurementType}).`
+      );
+      return { ok: true, entry: synced.entry, triggeredPos: synced.triggeredPos };
     }
   };
 
@@ -2290,7 +2569,7 @@ function App() {
       }
       return { ok: false, errors: data?.errors || ["Materials CSV validation failed."] };
     } catch {
-      const parsed = parseAndImportMaterialsCsv(csvText, erp.materialEntries || []);
+      const parsed = parseAndImportMaterialsCsv(csvText, erp.materialEntries || [], state.suppliers);
       if (!parsed.ok) return parsed;
       setErp((prev) => ({
         ...prev,
@@ -2319,29 +2598,46 @@ function App() {
       });
       const data = await resp.json();
       if (resp.ok && data?.ok) {
+        const nextInv = Array.isArray(data.inventory) ? data.inventory : state.inventory;
         if (Array.isArray(data.inventory)) {
           setState((prev) => ({ ...prev, inventory: data.inventory }));
         }
-        setErp((prev) => ({
-          ...prev,
-          batches: Array.isArray(data.batches) ? data.batches : prev.batches,
-          batchConsumptionLogs: Array.isArray(data.batchConsumptionLogs)
-            ? data.batchConsumptionLogs
-            : [...(data.newLogs || []), ...(prev.batchConsumptionLogs || [])],
-          supplierNotifications: Array.isArray(data.supplierNotifications)
+        let batchTriggeredPos = [];
+        setErp((prev) => {
+          const baseNotifications = Array.isArray(data.supplierNotifications)
             ? data.supplierNotifications
-            : [...(data.newNotifications || []), ...(prev.supplierNotifications || [])],
-          processedBatchTxIds: Array.isArray(data.processedBatchTxIds)
-            ? data.processedBatchTxIds
-            : prev.processedBatchTxIds
-        }));
+            : [...(data.newNotifications || []), ...(prev.supplierNotifications || [])];
+          const autoRes = runAutoPoTriggerCheck(nextInv, {
+            ...prev,
+            supplierNotifications: baseNotifications
+          });
+          batchTriggeredPos = autoRes.created;
+          return {
+            ...prev,
+            batches: Array.isArray(data.batches) ? data.batches : prev.batches,
+            batchConsumptionLogs: Array.isArray(data.batchConsumptionLogs)
+              ? data.batchConsumptionLogs
+              : [...(data.newLogs || []), ...(prev.batchConsumptionLogs || [])],
+            purchaseOrders: autoRes.nextPos,
+            supplierNotifications: autoRes.nextSupplierNotifications,
+            processedBatchTxIds: Array.isArray(data.processedBatchTxIds)
+              ? data.processedBatchTxIds
+              : prev.processedBatchTxIds
+          };
+        });
         const depletedCount = data.newNotifications?.length || 0;
+        const poExtra =
+          batchTriggeredPos.length > 0
+            ? batchTriggeredPos[0].autoDispatched
+              ? ` Auto-PO ${batchTriggeredPos[0].poNumber} dispatched via WhatsApp/Email.`
+              : ` Draft PO ${batchTriggeredPos[0].poNumber} created (not auto-sent).`
+            : "";
         showToast(
-          depletedCount > 0 ? "alert" : "emerald",
+          depletedCount > 0 || batchTriggeredPos.length > 0 ? "alert" : "emerald",
           depletedCount > 0 ? "Batch Depleted — Supplier Notified" : "Batch Stock Consumed",
           depletedCount > 0
-            ? `Deducted ${data.totalDeducted} unit(s). Triggered ${depletedCount} supplier depletion notification(s).`
-            : `Deducted ${data.totalDeducted} unit(s) cleanly across ${data.newLogs?.length || 1} batch(es).`
+            ? `Deducted ${data.totalDeducted} unit(s). Triggered ${depletedCount} supplier notification(s).${poExtra}`
+            : `Deducted ${data.totalDeducted} unit(s) cleanly across ${data.newLogs?.length || 1} batch(es).${poExtra}`
         );
         return data;
       }
@@ -2361,13 +2657,20 @@ function App() {
       });
       if (!out.ok) return out;
       setState((prev) => ({ ...prev, inventory: out.nextInventory }));
-      setErp((prev) => ({
-        ...prev,
-        batches: out.nextBatches,
-        batchConsumptionLogs: [...out.newLogs, ...(prev.batchConsumptionLogs || [])],
-        supplierNotifications: [...out.newNotifications, ...(prev.supplierNotifications || [])],
-        processedBatchTxIds: out.nextProcessedTxIds
-      }));
+      setErp((prev) => {
+        const autoRes = runAutoPoTriggerCheck(out.nextInventory, {
+          ...prev,
+          supplierNotifications: [...out.newNotifications, ...(prev.supplierNotifications || [])]
+        });
+        return {
+          ...prev,
+          batches: out.nextBatches,
+          batchConsumptionLogs: [...out.newLogs, ...(prev.batchConsumptionLogs || [])],
+          purchaseOrders: autoRes.nextPos,
+          supplierNotifications: autoRes.nextSupplierNotifications,
+          processedBatchTxIds: out.nextProcessedTxIds
+        };
+      });
       showToast(
         out.newNotifications.length > 0 ? "alert" : "emerald",
         out.newNotifications.length > 0 ? "Batch Depleted — Supplier Notified" : "Batch Stock Consumed",
@@ -2562,6 +2865,9 @@ function App() {
           onResetDemoData={handleResetDemoData}
           onCreatePosCheckoutOrder={handleCreatePosCheckoutOrder}
           onRecordInvoicePayment={handleRecordInvoicePayment}
+          onImportRecipesRows={handleImportRecipesRows}
+          onImportSalesOrdersRows={handleImportSalesOrdersRows}
+          onImportJournalEntries={handleImportJournalEntries}
           onCloseShiftZReport={handleCloseShiftZReport}
           onOpenNewShift={handleOpenNewShift}
           onToggleWebMenuVisibility={(id) =>
@@ -3016,13 +3322,14 @@ function App() {
           const nextInv = addInventoryItemRecord(state.inventory, state.suppliers, input);
           const created = nextInv[0];
           setState((prev) => ({ ...prev, inventory: nextInv }));
+          let triggeredPo = null;
           if (created) {
-            const isAutoPo = created.procurementType === "Automatic Purchase order to Supplier";
+            const isAutoPo = isAutomaticProcurementType(created.procurementType);
             const lead = Math.max(1, Number(created.leadDays) || 2);
             const avgDaily = Math.max(1, Number((created.reorderLevel / (lead * 1.25)).toFixed(2)));
-            setErp((prev) => ({
-              ...prev,
-              planningMeta: {
+            const nowIso = new Date().toISOString();
+            setErp((prev) => {
+              const nextPlanningMeta = {
                 ...(prev.planningMeta || {}),
                 [created.id]: {
                   inventoryItemId: created.id,
@@ -3031,42 +3338,91 @@ function App() {
                   planningLeadTimeDays: lead,
                   safetyBufferValue: 1.25,
                   safetyStock: Math.round(created.reorderLevel * 0.4),
+                  reorderPointOverride: created.reorderLevel,
                   moq: created.reorderQuantity,
                   reservedStock: 0,
                   blockedStock: 0,
                   procurementType: created.procurementType,
+                  autoPoSupplierId: created.supplierId || "",
+                  autoPoSupplierName: created.supplierName || "",
                   storageLocation: "Dry Store",
                   locationBreakdown: { "Dry Store": created.currentStock, "Cold Storage": 0, "Kitchen Line": 0 }
                 }
-              },
-              autoPoConfig: {
+              };
+              const nextSupplierMappings = created.supplierId
+                ? [
+                    {
+                      id: `smap-${Date.now()}`,
+                      inventoryItemId: created.id,
+                      supplierId: created.supplierId,
+                      contractedPricePkr: created.unitCostEstimatePkr,
+                      leadTimeDays: lead,
+                      moq: created.reorderQuantity,
+                      preferred: true
+                    },
+                    ...(prev.supplierMappings || [])
+                  ]
+                : prev.supplierMappings || [];
+              const nextAutoPoConfig = {
+                enabled: true,
+                mode: "draft_approval",
+                dispatchWhatsApp: true,
                 ...(prev.autoPoConfig || {}),
+                applyMode: "per-material",
                 perMaterialModes: {
                   ...(prev.autoPoConfig?.perMaterialModes || {}),
                   [created.id]: isAutoPo ? "full_auto_dispatch" : "draft_approval"
                 }
-              },
-              supplierMappings:
-                isAutoPo && created.supplierId
-                  ? [
-                      {
-                        id: `smap-${Date.now()}`,
-                        inventoryItemId: created.id,
-                        supplierId: created.supplierId,
-                        contractedPricePkr: created.unitCostEstimatePkr,
-                        leadTimeDays: lead,
-                        moq: created.reorderQuantity,
-                        preferred: true
-                      },
-                      ...(prev.supplierMappings || [])
-                    ]
-                  : prev.supplierMappings
-            }));
+              };
+              const trig = evaluateAutoPoTriggers({
+                inventory: [created],
+                planningMeta: nextPlanningMeta,
+                purchaseOrders: prev.purchaseOrders || [],
+                suppliers: state.suppliers,
+                supplierMappings: nextSupplierMappings,
+                autoPoConfig: nextAutoPoConfig,
+                nowIso
+              });
+              triggeredPo = trig.createdPos?.[0] || null;
+              return {
+                ...prev,
+                planningMeta: nextPlanningMeta,
+                supplierMappings: nextSupplierMappings,
+                purchaseOrders: [...(trig.createdPos || []), ...(prev.purchaseOrders || [])],
+                supplierNotifications: [
+                  ...(trig.dispatchNotifications || []),
+                  ...(prev.supplierNotifications || [])
+                ],
+                autoPoConfig: {
+                  ...nextAutoPoConfig,
+                  lastRunAt: trig.createdPos?.length ? nowIso : nextAutoPoConfig.lastRunAt,
+                  executionLog: trig.createdPos?.length
+                    ? [
+                        ...trig.createdPos.map((p) => ({
+                          id: `log-${Date.now()}-${p.id}`,
+                          poNumber: p.poNumber,
+                          summary: `${p.materialName} (${p.orderedQuantity} ${p.unit}) → ${p.supplierName} [${p.status}]`,
+                          timestamp: nowIso
+                        })),
+                        ...(nextAutoPoConfig.executionLog || [])
+                      ].slice(0, 25)
+                    : nextAutoPoConfig.executionLog || []
+                }
+              };
+            });
           }
           showToast(
             "emerald",
-            "Material Created & Synced",
-            `${input.sku} · ${input.name} (${input.procurementType || "Draft PO"}) saved.`
+            triggeredPo
+              ? triggeredPo.autoDispatched
+                ? `Material Saved & Auto-PO ${triggeredPo.poNumber} Sent`
+                : `Material Saved & Draft PO ${triggeredPo.poNumber} Created`
+              : "Material Created & Synced",
+            triggeredPo
+              ? triggeredPo.autoDispatched
+                ? `${input.sku} · ${input.name} hit ROP → Dispatched to ${triggeredPo.supplierName} via WhatsApp / Email.`
+                : `${input.sku} · ${input.name} hit ROP → Draft PO created for ${triggeredPo.supplierName} (not auto-sent).`
+              : `${input.sku} · ${input.name} (${input.procurementType || "Draft Purchasing (Draft PO)"}) saved.`
           );
         }}
         onAddSupplier={(input) => {

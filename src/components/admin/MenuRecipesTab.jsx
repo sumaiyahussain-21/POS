@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, CheckCircle2, Edit3, Layers, Minus, Plus, Save, Trash2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, Edit3, Layers, Minus, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { formatPKR, getMenuItemAvailability } from "../../utils/storeLogic";
 import { adjustNumericValue, calculateProductCosting, getSmartPriceStep } from "../../utils/erpLogic";
+import { buildRecipesExcelRows, RECIPE_BOM_EXCEL_HEADERS } from "../../utils/erpAdvancedLogic";
+import { downloadStyledExcelSheet, readSpreadsheetFileAsRows } from "../../utils/excelExport";
 import { FoodArtwork } from "../FoodArtwork";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 function MenuRecipesTab({
   menu,
@@ -11,12 +14,14 @@ function MenuRecipesTab({
   erp,
   onOpenAddMenuModal,
   onCreateNewRecipe,
+  onImportRecipesRows,
   onUpdateRecipe,
   onUpdateMenuPrice,
   onDeleteMenuItem,
   onAddSubAssembly,
   onDeleteSubAssembly
 }) {
+  const recipeFileInputRef = useRef(null);
   const [editingId, setEditingId] = useState(null);
   const [draftRecipe, setDraftRecipe] = useState([]);
   const [showSubForm, setShowSubForm] = useState(false);
@@ -171,23 +176,91 @@ function MenuRecipesTab({
     setShowSubForm(false);
   };
 
+  const handleExportRecipesExcel = () => {
+    const rows = buildRecipesExcelRows(menu, inventory);
+    downloadStyledExcelSheet({
+      filename: "biteflow-recipes-bom.xlsx",
+      sheetName: "Recipes & BoM",
+      reportTitle: "BiteFlow Burgers — Recipes & Bill of Materials (BoM)",
+      headers: RECIPE_BOM_EXCEL_HEADERS,
+      rows,
+      numericColumnIndices: [2, 3, 6]
+    });
+  };
+
+  const handleImportRecipesFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const rows = await readSpreadsheetFileAsRows(file);
+      const res = onImportRecipesRows
+        ? await onImportRecipesRows(rows, file.name)
+        : { ok: false, errors: ["Recipe import handler not connected."] };
+      if (res?.ok) {
+        setRecipeBanner({
+          tone: "success",
+          text:
+            res.summary +
+            (res.errors?.length ? ` (${res.errors.length} warning(s): ${res.errors[0]})` : "")
+        });
+      } else {
+        setRecipeBanner({
+          tone: "error",
+          text: res?.errors?.join(" · ") || "Could not import recipes file."
+        });
+      }
+    } catch (err) {
+      setRecipeBanner({
+        tone: "error",
+        text: err?.message || "Unexpected error while reading uploaded recipe file."
+      });
+    }
+  };
+
   return (
     <div className="space-y-6 animate-tab-enter">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
+      <div className="space-y-4">
+        <div className="w-full">
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
             Recipes &amp; Bill of Materials (BoM)
           </h1>
-          <p className="text-sm text-[#574E42] mt-1">
+          <p className="text-sm text-[#574E42] mt-1 leading-relaxed">
             Multi-level recipes, sub-assemblies, live food cost margins, and exact raw ingredient quantities auto-deducted upon kitchen completion.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <input
+            ref={recipeFileInputRef}
+            type="file"
+            accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            data-testid="recipes-import-file-input"
+            onChange={handleImportRecipesFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            data-testid="export-recipes-excel-btn"
+            onClick={handleExportRecipesExcel}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1B18] hover:border-[#1E1B18] cursor-pointer whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
+            <span>Export Excel (.xlsx)</span>
+          </button>
+          <button
+            type="button"
+            data-testid="import-recipes-csv-btn"
+            onClick={() => recipeFileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#FEF9C3] px-3.5 py-2.5 text-xs font-bold text-[#1E1B18] hover:bg-[#FDE047] cursor-pointer whitespace-nowrap"
+          >
+            <Upload className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
+            <span>Import CSV / Excel</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowSubForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1B18] hover:border-[#1E1B18] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1B18] hover:border-[#1E1B18] cursor-pointer whitespace-nowrap"
           >
             <Layers className="h-3.5 w-3.5 text-[#B45309]" />
             <span>{showSubForm ? "Close Sub-Assembly" : "+ Sub-Assembly BoM"}</span>
@@ -216,10 +289,18 @@ function MenuRecipesTab({
         <div
           role="status"
           data-testid="recipe-feedback-banner"
-          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-3"
+          className={`rounded-2xl border px-4 py-3 text-xs font-semibold flex items-center justify-between gap-3 ${
+            recipeBanner.tone === "error"
+              ? "border-red-200 bg-red-50 text-[#B91C1C]"
+              : "border-emerald-200 bg-[#DCFCE7] text-[#15803D]"
+          }`}
         >
           <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            {recipeBanner.tone === "error" ? (
+              <AlertCircle className="h-4 w-4 text-[#B91C1C] shrink-0" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 text-[#15803D] shrink-0" />
+            )}
             {recipeBanner.text}
           </span>
           <button
@@ -274,7 +355,7 @@ function MenuRecipesTab({
             </div>
             <div>
               <label className="block text-[11px] font-bold text-[#574E42] mb-1">Primary Raw Material</label>
-              <select
+              <SearchableSelect
                 value={subIngId}
                 onChange={(e) => setSubIngId(e.target.value)}
                 className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2 py-1.5 text-xs"
@@ -284,7 +365,7 @@ function MenuRecipesTab({
                     {i.name} ({i.unit})
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block text-[11px] font-bold text-[#574E42] mb-1">Raw Qty Used</label>
@@ -327,7 +408,7 @@ function MenuRecipesTab({
                     <button
                       type="button"
                       onClick={() => onDeleteSubAssembly(sub.id)}
-                      className="text-[#8C8275] hover:text-red-600 cursor-pointer"
+                      className="text-[#8C8275] hover:text-[#B91C1C] cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -385,7 +466,7 @@ function MenuRecipesTab({
                           )
                         }
                         aria-label={`Decrease price for ${item.name}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
                       >
                         <Minus className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -404,7 +485,7 @@ function MenuRecipesTab({
                           )
                         }
                         aria-label={`Increase price for ${item.name}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#ECFDF5] hover:text-[#15803D] cursor-pointer"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#DCFCE7] hover:text-[#15803D] cursor-pointer"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -418,7 +499,7 @@ function MenuRecipesTab({
                         In Stock
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 font-bold text-red-600">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#B91C1C]">
                         <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
                         Paused ({avail.missingIngredients.join(", ")})
                       </span>
@@ -452,7 +533,7 @@ function MenuRecipesTab({
                         type="button"
                         onClick={() => onDeleteMenuItem(item.id)}
                         aria-label={`Remove ${item.name} from menu`}
-                        className="text-[#8C8275] hover:text-red-600 cursor-pointer"
+                        className="text-[#8C8275] hover:text-[#B91C1C] cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -501,7 +582,7 @@ function MenuRecipesTab({
                       const inv = invById.get(req.inventoryItemId);
                       return (
                         <div key={`${req.inventoryItemId}-${idx}`} className="flex items-center gap-2">
-                          <select
+                          <SearchableSelect
                             aria-label="Recipe ingredient"
                             value={req.inventoryItemId}
                             onChange={(e) =>
@@ -518,7 +599,7 @@ function MenuRecipesTab({
                                 {stock.name} ({stock.unit})
                               </option>
                             ))}
-                          </select>
+                          </SearchableSelect>
                           <input
                             aria-label="Recipe quantity"
                             type="number"
@@ -543,7 +624,7 @@ function MenuRecipesTab({
                             type="button"
                             onClick={() => setDraftRecipe((prev) => prev.filter((_, i) => i !== idx))}
                             aria-label="Remove recipe ingredient"
-                            className="text-red-600 hover:text-red-800 cursor-pointer"
+                            className="text-[#B91C1C] hover:text-[#B91C1C] cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -597,7 +678,7 @@ function MenuRecipesTab({
                   </h3>
                   <p className="text-xs text-[#6B6359] mt-0.5">
                     Define a finished menu recipe and its bill of materials. Mandatory fields are marked with{" "}
-                    <span className="text-red-600 font-bold">*</span>.
+                    <span className="text-[#B91C1C] font-bold">*</span>.
                   </p>
                 </div>
                 <button
@@ -620,7 +701,7 @@ function MenuRecipesTab({
                   {recipeErrors.length > 0 && (
                     <div
                       data-testid="recipe-form-errors"
-                      className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800 space-y-1"
+                      className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-[#B91C1C] space-y-1"
                     >
                       {recipeErrors.map((err, i) => (
                         <p key={i} className="font-semibold">
@@ -637,7 +718,7 @@ function MenuRecipesTab({
                           htmlFor="new-recipe-name"
                           className="block text-xs font-bold text-[#1E1B18] mb-1"
                         >
-                          Recipe Name <span className="text-red-600">*</span>
+                          Recipe Name <span className="text-[#B91C1C]">*</span>
                         </label>
                         <input
                           id="new-recipe-name"
@@ -646,7 +727,7 @@ function MenuRecipesTab({
                           value={recipeName}
                           onChange={(e) => setRecipeName(e.target.value)}
                           placeholder="e.g., Crispy Garlic Parmesan Burger"
-                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                         />
                       </div>
                       <div>
@@ -656,25 +737,25 @@ function MenuRecipesTab({
                         >
                           Category
                         </label>
-                        <select
+                        <SearchableSelect
                           id="new-recipe-category"
                           value={recipeCategory}
                           onChange={(e) => setRecipeCategory(e.target.value)}
-                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                         >
                           <option value="Signature Burgers">Signature Burgers</option>
                           <option value="Deals & Boxes">Deals &amp; Boxes</option>
                           <option value="Loaded Fries">Loaded Fries</option>
                           <option value="Chilled Drinks">Chilled Drinks</option>
                           <option value="Sides & Specials">Sides &amp; Specials</option>
-                        </select>
+                        </SearchableSelect>
                       </div>
                       <div>
                         <label
                           htmlFor="new-recipe-price"
                           className="block text-xs font-bold text-[#1E1B18] mb-1"
                         >
-                          Selling Price (PKR) <span className="text-red-600">*</span>
+                          Selling Price (PKR) <span className="text-[#B91C1C]">*</span>
                         </label>
                         <input
                           id="new-recipe-price"
@@ -683,7 +764,7 @@ function MenuRecipesTab({
                           min="1"
                           value={recipePrice}
                           onChange={(e) => setRecipePrice(e.target.value)}
-                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs font-mono text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs font-mono text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                         />
                       </div>
                       <div>
@@ -699,7 +780,7 @@ function MenuRecipesTab({
                           min="1"
                           value={recipePrepMins}
                           onChange={(e) => setRecipePrepMins(e.target.value)}
-                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs font-mono text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                          className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs font-mono text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -717,7 +798,7 @@ function MenuRecipesTab({
                         value={recipeDescription}
                         onChange={(e) => setRecipeDescription(e.target.value)}
                         placeholder="Short kitchen & storefront description"
-                        className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                        className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-3 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -751,13 +832,13 @@ function MenuRecipesTab({
 
                     <div className="grid grid-cols-12 gap-2 text-[11px] font-bold text-[#574E42] px-0.5">
                       <div className="col-span-5">
-                        Component <span className="text-red-600">*</span>
+                        Component <span className="text-[#B91C1C]">*</span>
                       </div>
                       <div className="col-span-3">
-                        Quantity <span className="text-red-600">*</span>
+                        Quantity <span className="text-[#B91C1C]">*</span>
                       </div>
                       <div className="col-span-3">
-                        Unit of Measurement <span className="text-red-600">*</span>
+                        Unit of Measurement <span className="text-[#B91C1C]">*</span>
                       </div>
                       <div className="col-span-1" />
                     </div>
@@ -765,14 +846,14 @@ function MenuRecipesTab({
                     <div className="space-y-2">
                       {recipeComponents.map((row, idx) => (
                         <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                          <select
+                          <SearchableSelect
                             aria-label={`Component row ${idx + 1}`}
                             data-testid={`recipe-comp-select-${idx}`}
                             value={row.inventoryItemId}
                             onChange={(e) =>
                               handleRecipeComponentChange(idx, "inventoryItemId", e.target.value)
                             }
-                            className="col-span-5 rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-2.5 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                            className="col-span-5 rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-2.5 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                           >
                             <option value="">-- Select Component * --</option>
                             {inventory.map((stock) => (
@@ -780,7 +861,7 @@ function MenuRecipesTab({
                                 {stock.name} ({stock.sku})
                               </option>
                             ))}
-                          </select>
+                          </SearchableSelect>
 
                           <input
                             aria-label={`Quantity row ${idx + 1}`}
@@ -793,17 +874,17 @@ function MenuRecipesTab({
                             onChange={(e) =>
                               handleRecipeComponentChange(idx, "quantity", e.target.value)
                             }
-                            className="col-span-3 rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-2.5 py-2 text-xs font-mono text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                            className="col-span-3 rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-2.5 py-2 text-xs font-mono text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                           />
 
-                          <select
+                          <SearchableSelect
                             aria-label={`Unit of Measurement row ${idx + 1}`}
                             data-testid={`recipe-uom-select-${idx}`}
                             value={row.unit}
                             onChange={(e) =>
                               handleRecipeComponentChange(idx, "unit", e.target.value)
                             }
-                            className="col-span-3 rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-2.5 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#D99116] focus:outline-none"
+                            className="col-span-3 rounded-xl border border-[#D8CFC2] bg-[#FAF6EC]/60 px-2.5 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
                           >
                             <option value="">-- UoM * --</option>
                             <option value="kg">kg</option>
@@ -815,7 +896,7 @@ function MenuRecipesTab({
                             <option value="bottles">bottles</option>
                             <option value="tbsp">tbsp</option>
                             <option value="packs">packs</option>
-                          </select>
+                          </SearchableSelect>
 
                           <div className="col-span-1 flex justify-end">
                             {recipeComponents.length > 1 && (
@@ -825,7 +906,7 @@ function MenuRecipesTab({
                                   setRecipeComponents((prev) => prev.filter((_, i) => i !== idx))
                                 }
                                 aria-label="Remove component row"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#7A6F5D] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#7A6F5D] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>

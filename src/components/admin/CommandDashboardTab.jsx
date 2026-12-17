@@ -137,7 +137,7 @@ function CommandDashboardTab({
       {/* Compact Voice Chips Bar */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#6A5F4E]">
-          <Sparkles className="h-3.5 w-3.5 text-[#D99116]" aria-hidden="true" />
+          <Sparkles className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
           <span>Voice Commands:</span>
         </span>
         {VOICE_CHIPS.map((chip) => (
@@ -145,7 +145,7 @@ function CommandDashboardTab({
             key={chip}
             type="button"
             onClick={() => onRunVoiceCommand(chip)}
-            className="rounded-xl bg-white/95 border border-[#E7E0D5] px-3 py-1 text-xs font-semibold text-[#3B3630] shadow-2xs transition-all hover:border-[#D99116] hover:bg-[#FEF9C3] cursor-pointer whitespace-nowrap"
+            className="rounded-xl bg-white/95 border border-[#E7E0D5] px-3 py-1 text-xs font-semibold text-[#3B3630] shadow-2xs transition-all hover:border-[#F59E0B] hover:bg-[#FEF9C3] cursor-pointer whitespace-nowrap"
           >
             &ldquo;{chip}&rdquo;
           </button>
@@ -409,7 +409,7 @@ function CommandDashboardTab({
               />
               <div className="relative z-10 flex items-center justify-between gap-2 pr-36">
                 <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1B18]/75 backdrop-blur-md border border-white/20 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm">
-                  <Store className="h-3.5 w-3.5 text-[#FDE047]" aria-hidden="true" />
+                  <Store className="h-3.5 w-3.5 text-[#D97706]" aria-hidden="true" />
                   <span>Live Restaurant Sync</span>
                 </span>
               </div>
@@ -434,7 +434,7 @@ function CommandDashboardTab({
                 </div>
               </div>
               <div className="pl-3 flex items-center gap-2.5 min-w-0">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D8E7DC] text-[#166534]">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#DCFCE7] text-[#15803D]">
                   <Boxes className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
@@ -521,7 +521,7 @@ function CommandDashboardTab({
                       Cost {formatPKR(m.totalRecipeCostPkr)} · Price {formatPKR(m.sellingPricePkr)}
                     </p>
                   </div>
-                  <span className="rounded-lg bg-emerald-100 px-2 py-0.5 font-mono font-bold text-emerald-800 shrink-0">
+                  <span className="rounded-lg bg-[#DCFCE7] px-2 py-0.5 font-mono font-bold text-[#15803D] shrink-0">
                     {m.contributionMarginPct}% GP
                   </span>
                 </div>
@@ -589,14 +589,14 @@ function CommandDashboardTab({
                     <span
                       className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${
                         order.status === "Cancelled"
-                          ? "bg-red-100 text-red-700"
+                          ? "bg-red-50 text-[#B91C1C]"
                           : order.status === "Delivered"
                           ? "bg-[#DCFCE7] text-[#15803D]"
                           : order.status === "Out for Delivery" || order.status === "Ready"
                           ? "bg-[#E5DFD2] text-[#4B4338]"
                           : order.status === "Preparing"
                           ? "bg-[#FDE6A8] text-[#854D0E]"
-                          : "bg-[#FEF3C7] text-[#92400E]"
+                          : "bg-[#FEF9C3] text-[#B45309]"
                       }`}
                     >
                       {formatOwnerOrderStatus(order.status)}
@@ -688,7 +688,7 @@ function CommandDashboardTab({
                     <div className="flex items-center gap-2 shrink-0">
                       <a
                         href={buildTelHref(phone)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#1D4ED8] whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E1B18] px-3.5 py-2 text-xs font-bold text-[#FDE047] shadow-xs transition-colors hover:bg-[#332E29] whitespace-nowrap"
                       >
                         <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>Call</span>

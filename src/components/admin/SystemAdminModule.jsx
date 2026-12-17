@@ -14,6 +14,7 @@ import {
   Wifi
 } from "lucide-react";
 import { buildSystemAlerts } from "../../utils/erpExtensions";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 const ROLES = ["Owner/Admin", "Cashier", "Chef", "Storekeeper"];
 const ROLE_ACCESS_LABELS = {
@@ -125,7 +126,7 @@ function SystemAdminModule({
                         disabled={isOwner}
                         checked={perms.includes(mod.key)}
                         onChange={() => handleToggleRoleModule(r, mod.key)}
-                        className="h-3.5 w-3.5 accent-[#D99116]"
+                        className="h-3.5 w-3.5 accent-[#1E1B18]"
                       />
                       <span className="text-[#3B3630] truncate">{mod.label}</span>
                     </label>
@@ -167,7 +168,7 @@ function SystemAdminModule({
           </div>
           <div>
             <label className="block font-bold text-[#574E42] mb-1">Role (RBAC)</label>
-            <select
+            <SearchableSelect
               value={empRole}
               onChange={(e) => setEmpRole(e.target.value)}
               className="w-full rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 font-semibold"
@@ -177,7 +178,7 @@ function SystemAdminModule({
                   {r}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
           <div>
             <label className="block font-bold text-[#574E42] mb-1">4-Digit PIN</label>
@@ -241,7 +242,7 @@ function SystemAdminModule({
                       <p className="text-[11px] text-[#6B6359]">{emp.email || "—"}</p>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="rounded-lg bg-[#FEF9C3] px-2 py-0.5 font-bold text-[#92400E]">
+                      <span className="rounded-lg bg-[#FEF9C3] px-2 py-0.5 font-bold text-[#B45309]">
                         {emp.role}
                       </span>
                     </td>
@@ -268,7 +269,7 @@ function SystemAdminModule({
                         onClick={() => onToggleEmployeeClock(emp.id)}
                         className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold cursor-pointer ${
                           emp.status === "Clocked In"
-                            ? "bg-emerald-100 text-emerald-800"
+                            ? "bg-[#DCFCE7] text-[#15803D]"
                             : "bg-gray-100 text-gray-600"
                         }`}
                       >
@@ -281,7 +282,7 @@ function SystemAdminModule({
                         <button
                           type="button"
                           onClick={() => onDeleteEmployee(emp.id)}
-                          className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
+                          className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#B91C1C] hover:bg-red-50 cursor-pointer"
                           title="Remove staff member"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -364,7 +365,7 @@ function SystemAdminModule({
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">Currency</label>
-                <select
+                <SearchableSelect
                   value={settings.currency || "PKR"}
                   onChange={(e) =>
                     onUpdateSystemSettings({ ...settings, currency: e.target.value })
@@ -375,7 +376,7 @@ function SystemAdminModule({
                   <option value="USD">USD ($)</option>
                   <option value="AED">AED</option>
                   <option value="SAR">SAR</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">GST / Sales Tax (%)</label>
@@ -417,7 +418,7 @@ function SystemAdminModule({
                 onChange={(e) =>
                   onUpdateSystemSettings({ ...settings, taxInclusive: e.target.checked })
                 }
-                className="h-4 w-4 accent-[#D99116]"
+                className="h-4 w-4 accent-[#1E1B18]"
               />
               Menu prices are tax-inclusive (GST extracted inside total)
             </label>
@@ -494,7 +495,7 @@ function SystemAdminModule({
               </div>
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">Kitchen KDS Screen Routing</label>
-                <select
+                <SearchableSelect
                   value={settings.kitchenPrinter?.kdsScreenRouting || "Fryer & Grill + Burger Assembly"}
                   onChange={(e) =>
                     onUpdateSystemSettings({
@@ -508,7 +509,7 @@ function SystemAdminModule({
                   <option value="Fryer & Grill">Fryer &amp; Grill Station Only</option>
                   <option value="Burger Assembly">Burger Assembly Station Only</option>
                   <option value="Cold & Drinks">Cold &amp; Drinks Bar Only</option>
-                </select>
+                </SearchableSelect>
               </div>
             </div>
             <div className="flex items-center gap-2 pt-1">
@@ -526,7 +527,7 @@ function SystemAdminModule({
               </button>
             </div>
             {testPrintMsg && (
-              <p className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 font-semibold text-emerald-800">
+              <p className="rounded-xl bg-[#DCFCE7] border border-emerald-200 px-3 py-2 font-semibold text-[#15803D]">
                 {testPrintMsg}
               </p>
             )}
@@ -553,10 +554,10 @@ function SystemAdminModule({
                 </div>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold ${
-                    intg.connected ? "bg-emerald-100 text-emerald-800" : "bg-[#EFE9DF] text-[#574E42]"
+                    intg.connected ? "bg-[#DCFCE7] text-[#15803D]" : "bg-[#EFE9DF] text-[#574E42]"
                   }`}
                 >
-                  {intg.connected ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />}
+                  {intg.connected ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5 text-[#B45309]" />}
                   {intg.status}
                 </span>
               </div>
@@ -616,7 +617,7 @@ function SystemAdminModule({
 
       {filteredAlerts.length === 0 ? (
         <div className="rounded-2xl bg-white border border-[#E7E0D5] p-12 text-center">
-          <CheckCircle2 className="h-10 w-10 text-emerald-600 mx-auto mb-2" />
+          <CheckCircle2 className="h-10 w-10 text-[#15803D] mx-auto mb-2" />
           <h2 className="font-display text-base font-bold text-[#1E1B18]">All Clear!</h2>
           <p className="text-xs text-[#6B6359] mt-1">No unresolved operational alerts in this category.</p>
         </div>
@@ -634,7 +635,7 @@ function SystemAdminModule({
               <div className="flex items-start gap-3">
                 <AlertTriangle
                   className={`h-5 w-5 shrink-0 mt-0.5 ${
-                    alert.severity === "critical" ? "text-red-600" : "text-amber-600"
+                    alert.severity === "critical" ? "text-[#B91C1C]" : "text-[#B45309]"
                   }`}
                 />
                 <div>

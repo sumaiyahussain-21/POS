@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRight, KeyRound, Mail, Lock, User, Delete, ShieldCheck } from "lucide-react";
+import { SearchableSelect } from "./ui/SearchableSelect";
 
 function BurgerBrandEmblem() {
   return (
@@ -123,7 +124,7 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
                 BiteFlow Burgers
               </span>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/30 px-2.5 py-1 text-[11px] font-bold text-[#92400E]">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/30 px-2.5 py-1 text-[11px] font-bold text-[#B45309]">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               Staff ERP
             </span>
@@ -177,7 +178,7 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
           </p>
 
           {error && (
-            <div className="mt-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700">
+            <div className="mt-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
               {error}
             </div>
           )}
@@ -193,7 +194,7 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
                       key={idx}
                       className={`h-11 w-11 rounded-xl border-2 flex items-center justify-center font-mono text-lg font-bold transition-all ${
                         filled
-                          ? "border-[#D99116] bg-[#FEF9C3] text-[#1E1B18]"
+                          ? "border-[#F59E0B] bg-[#FEF9C3] text-[#1E1B18]"
                           : "border-[#DFDBD2] bg-[#FAF6EC] text-[#B8AFA3]"
                       }`}
                     >
@@ -253,7 +254,7 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
                       key={s.id}
                       type="button"
                       onClick={() => handleQuickStaffPin(s)}
-                      className="flex flex-col items-start rounded-xl border border-[#E7E0D5] bg-[#FAF6EC]/70 px-3 py-2 text-left hover:border-[#D99116] hover:bg-[#FEF9C3]/60 transition-colors cursor-pointer"
+                      className="flex flex-col items-start rounded-xl border border-[#E7E0D5] bg-[#FAF6EC]/70 px-3 py-2 text-left hover:border-[#F59E0B] hover:bg-[#FEF9C3]/60 transition-colors cursor-pointer"
                     >
                       <span className="text-xs font-bold text-[#1E1B18] truncate w-full">{s.name}</span>
                       <span className="text-[11px] text-[#6B6359] flex items-center justify-between w-full mt-0.5">
@@ -301,7 +302,7 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
                           placeholder="e.g. Sana Malik"
-                          className="w-full rounded-xl border border-[#DFDBD2] bg-white pl-3.5 pr-9 py-2.5 text-sm text-[#1E1B18] placeholder:text-[#9A9389] focus:border-[#D99116] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
+                          className="w-full rounded-xl border border-[#DFDBD2] bg-white pl-3.5 pr-9 py-2.5 text-sm text-[#1E1B18] placeholder:text-[#9A9389] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
                         />
                         <User
                           className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8C8478]"
@@ -313,17 +314,17 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
                       <label htmlFor="staff-role" className="block text-[13px] font-semibold text-[#1E1B18] mb-1.5">
                         Role
                       </label>
-                      <select
+                      <SearchableSelect
                         id="staff-role"
                         value={role}
                         onChange={(e) => setRole(e.target.value)}
-                        className="w-full rounded-xl border border-[#DFDBD2] bg-white px-3 py-2.5 text-sm text-[#1E1B18] focus:border-[#D99116] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60 cursor-pointer"
+                        className="w-full rounded-xl border border-[#DFDBD2] bg-white px-3 py-2.5 text-sm text-[#1E1B18] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60 cursor-pointer"
                       >
                         <option value="Owner/Admin">Owner/Admin</option>
                         <option value="Cashier">Cashier</option>
                         <option value="Chef">Chef</option>
                         <option value="Storekeeper">Storekeeper</option>
-                      </select>
+                      </SearchableSelect>
                     </div>
                   </div>
                 )}
@@ -339,7 +340,7 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="Enter your email"
-                      className="w-full rounded-xl border border-[#DFDBD2] bg-white pl-3.5 pr-10 py-3 text-sm text-[#1E1B18] placeholder:text-[#9A9389] focus:border-[#D99116] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
+                      className="w-full rounded-xl border border-[#DFDBD2] bg-white pl-3.5 pr-10 py-3 text-sm text-[#1E1B18] placeholder:text-[#9A9389] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
                     />
                     <Mail
                       className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-[#7D756A]"
@@ -370,7 +371,7 @@ function LoginPortal({ onLoginSuccess, employees = [] }) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••••"
-                      className="w-full rounded-xl border border-[#DFDBD2] bg-white pl-3.5 pr-10 py-3 text-sm text-[#1E1B18] placeholder:text-[#9A9389] focus:border-[#D99116] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
+                      className="w-full rounded-xl border border-[#DFDBD2] bg-white pl-3.5 pr-10 py-3 text-sm text-[#1E1B18] placeholder:text-[#9A9389] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
                     />
                     <Lock
                       className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-[#7D756A]"

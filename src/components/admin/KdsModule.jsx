@@ -96,7 +96,7 @@ function KdsModule({ orders, menu, onChangeOrderStatus }) {
               onClick={() => setSelectedStation(st)}
               className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 selectedStation === st
-                  ? "bg-[#FDE047] text-[#1E1B18]"
+                  ? "bg-[#1E1B18] text-[#FDE047]"
                   : "bg-white/10 text-[#E5DAC2] hover:bg-white/20"
               }`}
             >
@@ -110,16 +110,16 @@ function KdsModule({ orders, menu, onChangeOrderStatus }) {
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#574E42]">
         <div className="flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> On Time (&lt;8 min)
+            <span className="h-2.5 w-2.5 rounded-full bg-[#DCFCE7]0" /> On Time (&lt;8 min)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Warning (8–14 min)
+            <span className="h-2.5 w-2.5 rounded-full bg-[#FEF9C3]0" /> Warning (8–14 min)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Delayed (14+ min)
           </span>
         </div>
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#92400E]">
+        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309]">
           <Sparkles className="h-3.5 w-3.5" />
           Bumping a ticket automatically deducts recipe &amp; modifier stock (FEFO) and checks Auto-PO triggers
         </span>
@@ -128,7 +128,7 @@ function KdsModule({ orders, menu, onChangeOrderStatus }) {
       {/* Active Digital Tickets Grid */}
       {activeTickets.length === 0 ? (
         <div className="rounded-2xl bg-white border border-[#E7E0D5] p-12 text-center">
-          <CheckCircle2 className="h-10 w-10 text-emerald-600 mx-auto mb-3" />
+          <CheckCircle2 className="h-10 w-10 text-[#15803D] mx-auto mb-3" />
           <h3 className="font-display text-lg font-bold text-[#1E1B18]">Kitchen Screen Clear!</h3>
           <p className="text-sm text-[#6B6359] mt-1">
             All tickets for {selectedStation} have been bumped. New POS &amp; Website orders appear here instantly.
@@ -139,16 +139,16 @@ function KdsModule({ orders, menu, onChangeOrderStatus }) {
           {activeTickets.map((ticket) => {
             const borderColor =
               ticket.delay.tone === "red"
-                ? "border-red-500 ring-1 ring-red-200"
+                ? "border-red-200 ring-1 ring-[#FECACA]"
                 : ticket.delay.tone === "amber"
-                ? "border-amber-500 ring-1 ring-amber-200"
-                : "border-emerald-500/60";
+                ? "border-[#F59E0B]/40 ring-1 ring-amber-200"
+                : "border-emerald-200/60";
             const headerBg =
               ticket.delay.tone === "red"
                 ? "bg-red-600 text-white"
                 : ticket.delay.tone === "amber"
-                ? "bg-amber-500 text-[#1E1B18]"
-                : "bg-emerald-600 text-white";
+                ? "bg-[#FEF9C3]0 text-[#1E1B18]"
+                : "bg-[#25D366] text-white";
 
             return (
               <article
@@ -230,7 +230,7 @@ function KdsModule({ orders, menu, onChangeOrderStatus }) {
                     <button
                       type="button"
                       onClick={() => onChangeOrderStatus(ticket.id, "Ready")}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] py-2.5 text-xs font-bold text-white hover:bg-[#1D4ED8] cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E1B18] py-2.5 text-xs font-bold text-[#FDE047] hover:bg-[#332E29] cursor-pointer"
                     >
                       <Flame className="h-3.5 w-3.5" />
                       Mark Ready
@@ -243,7 +243,7 @@ function KdsModule({ orders, menu, onChangeOrderStatus }) {
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-2.5 text-xs font-bold text-white hover:bg-[#1EBE5D] cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Ready / Bump
+                    {ticket.status === "Ready" ? "Deliver & Bump" : "Bump to Delivered"}
                   </button>
                 </div>
               </article>

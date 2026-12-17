@@ -10,8 +10,14 @@ import {
   Trash2,
   XCircle
 } from "lucide-react";
-import { formatPKR, formatRelativeTime } from "../../utils/storeLogic";
+import {
+  formatPKR,
+  formatRelativeTime,
+  getAllowedOrderStatuses,
+  isOrderStatusLocked
+} from "../../utils/storeLogic";
 import { FoodArtwork } from "../FoodArtwork";
+import { SearchableSelect } from "../ui/SearchableSelect";
 const NEXT_STATUS_MAP = {
   Pending: "Preparing",
   Preparing: "Ready",
@@ -36,6 +42,7 @@ function LiveOrdersTab({
 }) {
   const [channelFilter, setChannelFilter] = useState("All");
   const [viewMode, setViewMode] = useState(initialViewMode);
+  const [showCompletedInKds, setShowCompletedInKds] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
     setViewMode(initialViewMode);
@@ -45,8 +52,12 @@ function LiveOrdersTab({
   const takeawayCount = orders.filter((o) => o.status !== "Cancelled" && classifyOrderChannel(o) === "Takeaway").length;
   const onlineCount = orders.filter((o) => o.status !== "Cancelled" && classifyOrderChannel(o) === "Online").length;
   const cancelledCount = orders.filter((o) => o.status === "Cancelled").length;
+  const completedInKdsCount = orders.filter((o) => isOrderStatusLocked(o.status)).length;
 
   const filteredOrders = orders.filter((order) => {
+    if (viewMode === "kds" && !showCompletedInKds && channelFilter !== "Cancelled" && isOrderStatusLocked(order.status)) {
+      return false;
+    }
     if (channelFilter === "Online" && classifyOrderChannel(order) !== "Online") return false;
     if (channelFilter === "Dine-In" && classifyOrderChannel(order) !== "Dine-In") return false;
     if (channelFilter === "Takeaway" && classifyOrderChannel(order) !== "Takeaway") return false;
@@ -173,34 +184,63 @@ function LiveOrdersTab({
           })}
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search
-    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8C8275]"
-    aria-hidden="true"
-  />
-          <label htmlFor="orders-search" className="sr-only">
-            Search live orders
-          </label>
-          <input
-    id="orders-search"
-    type="text"
-    value={searchQuery}
-    onChange={(e) => setSearchQuery(e.target.value)}
-    placeholder="Search #ORD, customer, dish..."
-    className="w-full rounded-xl border border-[#DDD5C7] bg-white pl-9 pr-3.5 py-2 text-sm text-[#1E1B18] placeholder:text-[#A89F91] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
-  />
+        <div className="flex flex-wrap items-center gap-2">
+          {viewMode === "kds" && (
+            <button
+              type="button"
+              data-testid="kds-toggle-completed-btn"
+              onClick={() => setShowCompletedInKds((prev) => !prev)}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                showCompletedInKds
+                  ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]"
+                  : "bg-white text-[#574E42] border-[#DDD5C7] hover:border-[#1E1B18]"
+              }`}
+            >
+              {showCompletedInKds
+                ? `Hide Delivered (${completedInKdsCount})`
+                : `Show Delivered (${completedInKdsCount})`}
+            </button>
+          )}
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8C8275]"
+              aria-hidden="true"
+            />
+            <label htmlFor="orders-search" className="sr-only">
+              Search live orders
+            </label>
+            <input
+              id="orders-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search #ORD, customer, dish..."
+              className="w-full rounded-xl border border-[#DDD5C7] bg-white pl-9 pr-3.5 py-2 text-sm text-[#1E1B18] placeholder:text-[#A89F91] focus:border-[#F59E0B] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60"
+            />
+          </div>
         </div>
       </div>
 
       {
     /* KDS Ticket Board View */
   }
-      {viewMode === "kds" ? <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      {viewMode === "kds" ? (
+        filteredOrders.length === 0 ? (
+          <div className="rounded-2xl bg-white border border-[#E7E0D5] py-16 px-6 text-center">
+            <p className="font-display text-base font-bold text-[#1E1B18]">
+              Kitchen queue is all caught up
+            </p>
+            <p className="mt-1 text-sm text-[#6B6359]">
+              Delivered orders are automatically cleared from the live Kitchen Display. Use &ldquo;Show Delivered&rdquo; above if you need to inspect completed tickets.
+            </p>
+          </div>
+        ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="kds-ticket-grid">
           {filteredOrders.map((order) => {
     const nextStatus = NEXT_STATUS_MAP[order.status];
     return <article
       key={order.id}
-      className={`rounded-2xl bg-white border-2 p-4 flex flex-col justify-between gap-4 shadow-xs ${order.status === "Cancelled" ? "border-red-300 bg-red-50/30 opacity-85" : order.status === "Pending" ? "border-[#F59E0B]" : order.status === "Preparing" ? "border-[#2563EB]/60" : order.status === "Delivered" ? "border-[#25D366]/50 opacity-85" : "border-[#E7E0D5]"}`}
+      className={`rounded-2xl bg-white border-2 p-4 flex flex-col justify-between gap-4 shadow-xs ${order.status === "Cancelled" ? "border-red-200 bg-red-50/30 opacity-85" : order.status === "Pending" ? "border-[#F59E0B]" : order.status === "Preparing" ? "border-[#2563EB]/60" : order.status === "Delivered" ? "border-[#25D366]/50 opacity-85" : "border-[#E7E0D5]"}`}
     >
                 <div>
                   <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFE9DF]">
@@ -213,19 +253,19 @@ function LiveOrdersTab({
                       </p>
                     </div>
                     <span
-      className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${order.status === "Cancelled" ? "bg-red-100 text-red-700" : order.status === "Delivered" ? "bg-[#DCFCE7] text-[#15803D]" : order.status === "Preparing" ? "bg-blue-100 text-blue-800" : "bg-[#FEF9C3] text-[#92400E]"}`}
+      className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${order.status === "Cancelled" ? "bg-red-50 text-[#B91C1C]" : order.status === "Delivered" ? "bg-[#DCFCE7] text-[#15803D]" : order.status === "Preparing" ? "bg-[#FAF8F4] text-[#574E42]" : "bg-[#FEF9C3] text-[#B45309]"}`}
     >
                       {order.status}
                     </span>
                   </div>
 
                   <p className="mt-3 text-xs font-bold text-[#574E42] flex items-center gap-1.5">
-                    <ChefHat className="h-3.5 w-3.5 text-[#D99116]" aria-hidden="true" />
+                    <ChefHat className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
                     <span>{order.customerName}</span>
                   </p>
 
                   {order.status === "Cancelled" && (
-                    <div className="mt-2 rounded-lg bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11px] text-red-800">
+                    <div className="mt-2 rounded-lg bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11px] text-[#B91C1C]">
                       <strong>Cancelled by {order.cancelledBy || "Customer"}</strong>
                       {order.cancelReason ? ` · ${order.cancelReason}` : ""}
                     </div>
@@ -245,11 +285,11 @@ function LiveOrdersTab({
                 </div>
 
                 <div className="pt-3 border-t border-[#EFE9DF] flex items-center justify-between gap-2">
-                  <span className={`font-mono text-sm font-extrabold ${order.status === "Cancelled" ? "line-through text-red-600" : "text-[#1E1B18]"}`}>
+                  <span className={`font-mono text-sm font-extrabold ${order.status === "Cancelled" ? "line-through text-[#B91C1C]" : "text-[#1E1B18]"}`}>
                     {formatPKR(order.totalPkr)}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {order.status === "Cancelled" ? <span className="inline-flex items-center gap-1 text-xs font-bold text-red-600">
+                    {order.status === "Cancelled" ? <span className="inline-flex items-center gap-1 text-xs font-bold text-[#B91C1C]">
                         <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Cancelled</span>
                       </span> : nextStatus ? <button
@@ -266,7 +306,7 @@ function LiveOrdersTab({
       type="button"
       onClick={() => onDeleteOrder(order.id)}
       aria-label={`Delete order ${order.orderNumber}`}
-      className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50/80 p-2 text-red-600 hover:bg-red-100 hover:text-red-800 cursor-pointer"
+      className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50/80 p-2 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -274,7 +314,9 @@ function LiveOrdersTab({
                 </div>
               </article>;
   })}
-        </div> : (
+        </div>
+        )
+      ) : (
     /* Unified Orders Table */
     <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
           {filteredOrders.length === 0 ? <div className="py-16 px-6 text-center">
@@ -335,8 +377,8 @@ function LiveOrdersTab({
                             </ul>
                             <p className="mt-2 inline-flex items-center gap-1.5 text-[11px]">
                               {order.status === "Cancelled" ? <>
-                                  <XCircle className="h-3.5 w-3.5 text-red-600 shrink-0" aria-hidden="true" />
-                                  <span className="text-red-700 font-semibold">
+                                  <XCircle className="h-3.5 w-3.5 text-[#B91C1C] shrink-0" aria-hidden="true" />
+                                  <span className="text-[#B91C1C] font-semibold">
                                     Cancelled by {order.cancelledBy || "Customer"}
                                     {order.cancelReason ? ` · "${order.cancelReason}"` : ""}
                                   </span>
@@ -357,36 +399,67 @@ function LiveOrdersTab({
                       </td>
 
                       <td className="py-4 px-4 align-top text-right whitespace-nowrap">
-                        <span className={`font-mono tabular-nums font-bold ${order.status === "Cancelled" ? "line-through text-red-600" : "text-[#1E1B18]"}`}>
+                        <span className={`font-mono tabular-nums font-bold ${order.status === "Cancelled" ? "line-through text-[#B91C1C]" : "text-[#1E1B18]"}`}>
                           {formatPKR(order.totalPkr)}
                         </span>
                       </td>
 
                       <td className="py-4 pl-4 pr-5 align-top text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
-                          <label htmlFor={`status-${order.id}`} className="sr-only">
-                            Order status for {order.orderNumber} ({order.customerName})
-                          </label>
-                          <select
-      id={`status-${order.id}`}
-      aria-label={`Status for ${order.orderNumber} ${order.customerName}`}
-      value={order.status}
-      onChange={(e) => onChangeOrderStatus(order.id, e.target.value)}
-      className={`rounded-xl border px-3 py-2 text-xs font-bold transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FDE047] ${order.status === "Cancelled" ? "border-red-300 bg-red-50 text-red-700" : order.status === "Delivered" ? "border-[#25D366]/50 bg-[#ECFDF5] text-[#15803D]" : order.status === "Out for Delivery" ? "border-[#D8CFC2] bg-[#EFE9DF] text-[#1E1B18]" : order.status === "Preparing" ? "border-[#F59E0B]/50 bg-[#FEF9C3] text-[#92400E]" : "border-[#D8CFC2] bg-white text-[#1E1B18]"}`}
-    >
-                            <option value="Pending">Pending</option>
-                            <option value="Preparing">Preparing</option>
-                            <option value="Ready">Ready</option>
-                            <option value="Out for Delivery">Out for Delivery</option>
-                            <option value="Delivered">Delivered</option>
-                            <option value="Cancelled">Cancelled</option>
-                          </select>
+                          {isOrderStatusLocked(order.status) ? (
+                            <span
+                              data-testid={`queue-locked-status-${order.orderNumber}`}
+                              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+                                order.status === "Delivered"
+                                  ? "border-[#25D366]/50 bg-[#DCFCE7] text-[#15803D]"
+                                  : "border-red-200 bg-red-50 text-[#B91C1C]"
+                              }`}
+                              title={
+                                order.status === "Delivered"
+                                  ? "Delivered — final status locked"
+                                  : "Cancelled — final status locked"
+                              }
+                            >
+                              {order.status === "Delivered" ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              ) : (
+                                <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                              <span>{order.status}</span>
+                            </span>
+                          ) : (
+                            <>
+                              <label htmlFor={`status-${order.id}`} className="sr-only">
+                                Order status for {order.orderNumber} ({order.customerName})
+                              </label>
+                              <SearchableSelect
+                                id={`status-${order.id}`}
+                                aria-label={`Status for ${order.orderNumber} ${order.customerName}`}
+                                searchPlaceholder="Search status..."
+                                value={order.status}
+                                onChange={(e) => onChangeOrderStatus(order.id, e.target.value)}
+                                className={`rounded-xl border px-3 py-2 text-xs font-bold min-w-[138px] ${
+                                  order.status === "Out for Delivery"
+                                    ? "border-[#D8CFC2] bg-[#EFE9DF] text-[#1E1B18]"
+                                    : order.status === "Preparing"
+                                    ? "border-[#F59E0B]/50 bg-[#FEF9C3] text-[#B45309]"
+                                    : "border-[#D8CFC2] bg-white text-[#1E1B18]"
+                                }`}
+                              >
+                                {getAllowedOrderStatuses(order.status, { includeOutForDelivery: true }).map((st) => (
+                                  <option key={st} value={st}>
+                                    {st}
+                                  </option>
+                                ))}
+                              </SearchableSelect>
+                            </>
+                          )}
                           <button
       type="button"
       onClick={() => onDeleteOrder(order.id)}
       aria-label={`Delete order ${order.orderNumber}`}
       title={`Delete #${order.orderNumber}`}
-      className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50/80 p-2 text-red-600 hover:bg-red-100 hover:text-red-800 cursor-pointer"
+      className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50/80 p-2 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
     >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>

@@ -252,6 +252,26 @@ export function deductFefoBatches(batches, inventoryItemId, deductQty) {
   });
 }
 
+export function isAutomaticProcurementType(type) {
+  const normalized = String(type || "").trim().toLowerCase();
+  return (
+    normalized === "automatic purchasing" ||
+    normalized === "automatic purchase order to supplier" ||
+    normalized === "full_auto_dispatch" ||
+    normalized === "full-auto"
+  );
+}
+
+export function isDraftProcurementType(type) {
+  const normalized = String(type || "").trim().toLowerCase();
+  return (
+    normalized === "draft purchasing (draft po)" ||
+    normalized === "draft purchasing" ||
+    normalized === "draft po" ||
+    normalized === "draft_approval"
+  );
+}
+
 export function evaluateAutoPoTriggers({
   inventory,
   planningMeta,
@@ -261,10 +281,11 @@ export function evaluateAutoPoTriggers({
   autoPoConfig,
   nowIso = new Date().toISOString()
 }) {
-  if (!autoPoConfig?.enabled) return { createdPos: [], logs: [] };
+  if (!autoPoConfig?.enabled) return { createdPos: [], logs: [], dispatchNotifications: [] };
   const today = nowIso.slice(0, 10);
   const createdPos = [];
   const logs = [];
+  const dispatchNotifications = [];
 
   for (const item of inventory) {
     const meta = planningMeta?.[item.id];
@@ -272,7 +293,15 @@ export function evaluateAutoPoTriggers({
     const leadDays = meta?.planningLeadTimeDays ?? item.leadDays ?? 2;
     const safetyBuffer = meta?.safetyBufferValue ?? 1.25;
     const computedRop = calculateReorderPoint(avgDaily, leadDays, safetyBuffer);
-    const rop = computedRop > 0 ? computedRop : item.reorderLevel;
+    const hasOverrideRop =
+      meta?.reorderPointOverride !== undefined &&
+      meta?.reorderPointOverride !== null &&
+      Number(meta.reorderPointOverride) > 0;
+    const rop = hasOverrideRop
+      ? Number(meta.reorderPointOverride)
+      : computedRop > 0
+        ? computedRop
+        : item.reorderLevel;
 
     const openIncoming = (purchaseOrders || [])
       .filter(
@@ -285,46 +314,83 @@ export function evaluateAutoPoTriggers({
     const effectiveStock = item.currentStock + openIncoming;
     if (effectiveStock > rop) continue;
 
-    const mapping = (supplierMappings || []).find((m) => m.inventoryItemId === item.id && m.preferred)
-      ?? (supplierMappings || []).find((m) => m.inventoryItemId === item.id);
-    const supplier = (suppliers || []).find((s) => s.id === (mapping?.supplierId ?? item.supplierId)) ?? suppliers?.[0];
+    const explicitSupplierId = meta?.autoPoSupplierId || item.supplierId || null;
+    const mapping =
+      (explicitSupplierId
+        ? (supplierMappings || []).find(
+            (m) => m.inventoryItemId === item.id && m.supplierId === explicitSupplierId
+          )
+        : null) ??
+      (supplierMappings || []).find((m) => m.inventoryItemId === item.id && m.preferred) ??
+      (supplierMappings || []).find((m) => m.inventoryItemId === item.id);
+    const supplier =
+      (explicitSupplierId ? (suppliers || []).find((s) => s.id === explicitSupplierId) : null) ??
+      (suppliers || []).find((s) => s.id === (mapping?.supplierId ?? item.supplierId)) ??
+      suppliers?.[0];
     const safetyFallbackQty = meta?.safetyStock ?? Math.ceil(rop * 0.3);
-    const orderQty = Math.max(mapping?.moq ?? meta?.moq ?? item.reorderQuantity ?? 10, Math.ceil(rop - effectiveStock + safetyFallbackQty));
+    const orderQty = Math.max(
+      mapping?.moq ?? meta?.moq ?? item.reorderQuantity ?? 10,
+      Math.ceil(rop - effectiveStock + safetyFallbackQty)
+    );
     const unitPrice = mapping?.contractedPricePkr ?? meta?.avgUnitCostPkr ?? item.unitCostEstimatePkr;
     const poNum = `PO-A${(Date.now() + createdPos.length).toString().slice(-5)}`;
 
-    // Support both Global Mode (applyMode === "global") and Granular Per-Material Override Table
+    // Support explicit material procurementType, Per-Material Override Table, and Global Mode
+    const metaProcurementMode = isAutomaticProcurementType(meta?.procurementType)
+      ? "full_auto_dispatch"
+      : isDraftProcurementType(meta?.procurementType)
+        ? "draft_approval"
+        : null;
     const itemOverrideMode =
-      autoPoConfig.applyMode === "per-material"
+      metaProcurementMode ??
+      (autoPoConfig.applyMode === "per-material"
         ? autoPoConfig.perMaterialModes?.[item.id] ?? autoPoConfig.mode
-        : autoPoConfig.mode;
-    const isFullAuto =
-      itemOverrideMode === "full_auto_dispatch" ||
-      itemOverrideMode === "full-auto" ||
-      itemOverrideMode === "Automatic Purchase order to Supplier";
+        : autoPoConfig.mode);
+    const isFullAuto = isAutomaticProcurementType(itemOverrideMode);
     const status = isFullAuto ? "Dispatched" : "Draft (Pending Approval)";
     const etaDate = new Date(Date.parse(nowIso) + (mapping?.leadTimeDays ?? leadDays) * 86400000).toISOString().slice(0, 10);
+    const totalPkr = Math.round(orderQty * unitPrice);
+    const supplierPhone = supplier?.whatsappNumber || supplier?.phoneNumber || "";
+    const supplierEmail = supplier?.email || "";
+    const cleanPhone = supplierPhone.replace(/[^\d]/g, "");
+    const dispatchMsg = `Assalam-o-Alaikum ${supplier?.name || "Supplier"}! Auto Purchase Order ${poNum} from BiteFlow Burgers:\n- ${item.name}: ${orderQty} ${item.unit}\n- Expected Delivery: ${etaDate}\n- Estimated Total: PKR ${totalPkr.toLocaleString()}\nPlease confirm dispatch.`;
+    const whatsappUrl = cleanPhone
+      ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(dispatchMsg)}`
+      : "";
+    const mailtoUrl = `mailto:${supplierEmail}?subject=${encodeURIComponent(
+      `BiteFlow Burgers Auto Purchase Order ${poNum} — ${item.name}`
+    )}&body=${encodeURIComponent(dispatchMsg)}`;
 
     createdPos.push({
       id: `po-auto-${Date.now()}-${createdPos.length}`,
       poNumber: poNum,
       linkedPrNumber: "AUTO-ROP",
       supplierId: supplier?.id ?? item.supplierId,
-      supplierName: supplier?.name ?? item.supplierName,
+      supplierName: supplier?.name ?? meta?.autoPoSupplierName ?? item.supplierName,
+      supplierWhatsapp: supplierPhone,
+      supplierEmail,
       inventoryItemId: item.id,
       materialName: item.name,
       orderedQuantity: orderQty,
       receivedQuantity: 0,
       unit: item.unit,
       unitPricePkr: unitPrice,
-      totalPkr: Math.round(orderQty * unitPrice),
+      totalPkr,
       dispatchDate: today,
       expectedDeliveryDate: etaDate,
       paymentTerms: "Net 7 Days",
       status,
       autoGenerated: true,
-      dispatchChannel: isFullAuto ? (autoPoConfig.dispatchWhatsApp ? "WhatsApp + PDF" : "Email PDF") : "Awaiting Admin",
-      createdBy: isFullAuto ? "Auto-PO (Mode A)" : "Auto-PO (Mode B Draft)",
+      autoDispatched: isFullAuto,
+      procurementType: isFullAuto ? "Automatic Purchasing" : "Draft Purchasing (Draft PO)",
+      dispatchChannel: isFullAuto
+        ? autoPoConfig.dispatchWhatsApp !== false
+          ? "WhatsApp & Email (Auto-Sent)"
+          : "Email (Auto-Sent)"
+        : "Draft Only — Not Auto-Sent",
+      whatsappUrl: isFullAuto ? whatsappUrl : "",
+      mailtoUrl: isFullAuto ? mailtoUrl : "",
+      createdBy: isFullAuto ? "Auto-PO (Automatic Purchasing)" : "Auto-PO (Draft Purchasing)",
       items: [
         {
           inventoryItemId: item.id,
@@ -338,6 +404,26 @@ export function evaluateAutoPoTriggers({
       ]
     });
 
+    if (isFullAuto) {
+      dispatchNotifications.push({
+        id: `sup-po-notif-${Date.now()}-${createdPos.length}`,
+        timestamp: nowIso,
+        type: "auto_po_dispatch",
+        poNumber: poNum,
+        inventoryItemId: item.id,
+        materialName: item.name,
+        supplierId: supplier?.id ?? item.supplierId ?? "",
+        supplierName: supplier?.name ?? meta?.autoPoSupplierName ?? item.supplierName ?? "Supplier",
+        supplierContact: supplierPhone || "N/A",
+        supplierEmail: supplierEmail || "N/A",
+        channel: autoPoConfig.dispatchWhatsApp !== false ? "WhatsApp & Email" : "Email",
+        status: "Auto-Dispatched",
+        whatsappUrl,
+        mailtoUrl,
+        message: `Auto-PO ${poNum} generated & sent for ${item.name} (${orderQty} ${item.unit}, stock ${item.currentStock} <= ROP ${rop}).`
+      });
+    }
+
     logs.push({
       id: `apolog-${Date.now()}-${createdPos.length}`,
       timestamp: nowIso,
@@ -345,12 +431,13 @@ export function evaluateAutoPoTriggers({
       mode: itemOverrideMode,
       poNumber: poNum,
       materialName: item.name,
+      supplierName: supplier?.name ?? meta?.autoPoSupplierName ?? item.supplierName ?? "",
       quantity: orderQty,
       status
     });
   }
 
-  return { createdPos, logs };
+  return { createdPos, logs, dispatchNotifications };
 }
 
 export function runDateRangeMrp({
@@ -685,3 +772,189 @@ export function buildSystemAlerts(stateOrOpts, maybeErp) {
 
   return isTwoArg ? alerts : alerts.filter((a) => !a.dismissed);
 }
+
+export function syncMaterialEntryToInventoryAndAutoPo({
+  entry,
+  inventory = [],
+  suppliers = [],
+  erp = {},
+  nowIso = new Date().toISOString()
+}) {
+  const matchedSupplier =
+    (entry.supplierId ? suppliers.find((s) => s.id === entry.supplierId) : null) ||
+    (entry.supplierName
+      ? suppliers.find((s) => s.name.trim().toLowerCase() === String(entry.supplierName).trim().toLowerCase())
+      : null) ||
+    null;
+
+  const isAutoPo = isAutomaticProcurementType(entry.procurementType);
+  const rop = Number.isFinite(Number(entry.reorderPoint)) ? Number(entry.reorderPoint) : 10;
+  const lead = Math.max(1, Math.round(Number(entry.leadDays) || 2));
+  const qty = Number(entry.quantity) || 0;
+  const unitCost = qty > 0 && Number(entry.netPricePkr) > 0
+    ? Math.max(1, Math.round(Number(entry.netPricePkr) / qty))
+    : 450;
+
+  const existingInv = inventory.find(
+    (inv) =>
+      (entry.inventoryItemId && inv.id === entry.inventoryItemId) ||
+      inv.name.trim().toLowerCase() === String(entry.material || "").trim().toLowerCase()
+  );
+
+  let syncedInvItem;
+  let nextInventory;
+  if (existingInv) {
+    syncedInvItem = {
+      ...existingInv,
+      unit: entry.unit || existingInv.unit,
+      reorderLevel: rop,
+      leadDays: lead,
+      procurementType: entry.procurementType,
+      supplierId: matchedSupplier?.id || entry.supplierId || existingInv.supplierId,
+      supplierName: matchedSupplier?.name || entry.supplierName || existingInv.supplierName,
+      unitCostEstimatePkr: unitCost || existingInv.unitCostEstimatePkr,
+      lastUpdated: nowIso
+    };
+    nextInventory = inventory.map((inv) => (inv.id === existingInv.id ? syncedInvItem : inv));
+  } else {
+    syncedInvItem = {
+      id: `inv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      sku: `RM-${String(inventory.length + 1).padStart(3, "0")}`,
+      name: entry.material,
+      currentStock: Number(qty.toFixed(2)),
+      unit: entry.unit || "kg",
+      reorderLevel: rop,
+      reorderQuantity: Math.max(10, Math.round(rop * 2)),
+      leadDays: lead,
+      procurementType: entry.procurementType,
+      supplierId: matchedSupplier?.id || entry.supplierId || "",
+      supplierName: matchedSupplier?.name || entry.supplierName || "Unassigned Supplier",
+      unitCostEstimatePkr: unitCost,
+      lastUpdated: nowIso
+    };
+    nextInventory = [syncedInvItem, ...inventory];
+  }
+
+  const avgDaily = Math.max(1, Number((Math.max(1, rop) / (lead * 1.25)).toFixed(2)));
+  const prevMeta = erp.planningMeta?.[syncedInvItem.id] || {};
+  const nextPlanningMeta = {
+    ...(erp.planningMeta || {}),
+    [syncedInvItem.id]: {
+      ...prevMeta,
+      inventoryItemId: syncedInvItem.id,
+      avgUnitCostPkr: syncedInvItem.unitCostEstimatePkr,
+      avgDailyConsumption: prevMeta.avgDailyConsumption ?? avgDaily,
+      planningLeadTimeDays: lead,
+      safetyBufferValue: prevMeta.safetyBufferValue ?? 1.25,
+      safetyStock: Math.round(rop * 0.4),
+      reorderPointOverride: rop,
+      moq: syncedInvItem.reorderQuantity,
+      reservedStock: prevMeta.reservedStock ?? 0,
+      blockedStock: prevMeta.blockedStock ?? 0,
+      procurementType: entry.procurementType,
+      autoPoSupplierId: syncedInvItem.supplierId,
+      autoPoSupplierName: syncedInvItem.supplierName,
+      storageLocation: prevMeta.storageLocation || "Dry Store",
+      locationBreakdown: prevMeta.locationBreakdown || {
+        "Dry Store": syncedInvItem.currentStock,
+        "Cold Storage": 0,
+        "Kitchen Line": 0
+      }
+    }
+  };
+
+  let nextSupplierMappings = Array.isArray(erp.supplierMappings) ? [...erp.supplierMappings] : [];
+  if (syncedInvItem.supplierId) {
+    const existingMapIdx = nextSupplierMappings.findIndex(
+      (m) => m.inventoryItemId === syncedInvItem.id && m.supplierId === syncedInvItem.supplierId
+    );
+    if (existingMapIdx >= 0) {
+      nextSupplierMappings[existingMapIdx] = {
+        ...nextSupplierMappings[existingMapIdx],
+        contractedPricePkr: syncedInvItem.unitCostEstimatePkr,
+        leadTimeDays: lead,
+        preferred: true
+      };
+    } else {
+      nextSupplierMappings = [
+        {
+          id: `smap-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          inventoryItemId: syncedInvItem.id,
+          supplierId: syncedInvItem.supplierId,
+          contractedPricePkr: syncedInvItem.unitCostEstimatePkr,
+          leadTimeDays: lead,
+          moq: syncedInvItem.reorderQuantity,
+          preferred: true
+        },
+        ...nextSupplierMappings
+      ];
+    }
+  }
+
+  const nextAutoPoConfig = {
+    enabled: true,
+    mode: "draft_approval",
+    dispatchWhatsApp: true,
+    ...(erp.autoPoConfig || {}),
+    applyMode: "per-material",
+    perMaterialModes: {
+      ...(erp.autoPoConfig?.perMaterialModes || {}),
+      [syncedInvItem.id]: isAutoPo ? "full_auto_dispatch" : "draft_approval"
+    }
+  };
+
+  const triggerOut = evaluateAutoPoTriggers({
+    inventory: [syncedInvItem],
+    planningMeta: nextPlanningMeta,
+    purchaseOrders: erp.purchaseOrders || [],
+    suppliers,
+    supplierMappings: nextSupplierMappings,
+    autoPoConfig: nextAutoPoConfig,
+    nowIso
+  });
+
+  const triggeredPos = triggerOut.createdPos || [];
+  const dispatchNotifications = triggerOut.dispatchNotifications || [];
+  const nextExecutionLog =
+    triggeredPos.length > 0
+      ? [
+          ...triggeredPos.map((p) => ({
+            id: `log-${Date.now()}-${p.id}`,
+            poNumber: p.poNumber,
+            summary: `${p.materialName} (${p.orderedQuantity} ${p.unit}) → ${p.supplierName} [${p.status}]`,
+            timestamp: nowIso
+          })),
+          ...(nextAutoPoConfig.executionLog || [])
+        ].slice(0, 25)
+      : nextAutoPoConfig.executionLog || [];
+
+  const linkedEntry = {
+    ...entry,
+    inventoryItemId: syncedInvItem.id,
+    supplierId: syncedInvItem.supplierId,
+    supplierName: syncedInvItem.supplierName
+  };
+
+  const nextErp = {
+    ...erp,
+    planningMeta: nextPlanningMeta,
+    supplierMappings: nextSupplierMappings,
+    purchaseOrders: [...triggeredPos, ...(erp.purchaseOrders || [])],
+    supplierNotifications: [...dispatchNotifications, ...(erp.supplierNotifications || [])],
+    autoPoConfig: {
+      ...nextAutoPoConfig,
+      lastRunAt: triggeredPos.length > 0 ? nowIso : nextAutoPoConfig.lastRunAt,
+      executionLog: nextExecutionLog
+    }
+  };
+
+  return {
+    entry: linkedEntry,
+    inventoryItem: syncedInvItem,
+    inventory: nextInventory,
+    erp: nextErp,
+    triggeredPos,
+    dispatchNotifications
+  };
+}
+

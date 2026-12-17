@@ -325,19 +325,53 @@ function normalizeIsoDate(raw) {
   return parsed.toISOString().slice(0, 10);
 }
 
-export function validateSingleMaterialEntry(payload, existingMaterials = []) {
+export function validateSingleMaterialEntry(payload, existingMaterials = [], suppliers = []) {
   const material = String(payload?.material || "").trim();
   const quantity = Number(payload?.quantity);
   const deliveryDate = normalizeIsoDate(payload?.deliveryDate);
   const netPricePkr = Number(payload?.netPricePkr ?? payload?.netPrice);
   const unit = String(payload?.unit || "kg").trim() || "kg";
-  const supplierName = String(payload?.supplierName || "").trim();
+  const rawSupplierId = String(payload?.supplierId || "").trim();
+  const rawSupplierName = String(payload?.supplierName || "").trim();
+
+  const hasReorderInput =
+    payload?.reorderPoint !== undefined &&
+    payload?.reorderPoint !== null &&
+    String(payload.reorderPoint).trim() !== "";
+  const reorderPoint = hasReorderInput ? Number(payload.reorderPoint) : 10;
+
+  const hasLeadDaysInput =
+    payload?.leadDays !== undefined &&
+    payload?.leadDays !== null &&
+    String(payload.leadDays).trim() !== "";
+  const leadDays = hasLeadDaysInput ? Number(payload.leadDays) : 2;
+
+  const rawProcType = String(payload?.procurementType || "").trim();
+  const normalizedProc = rawProcType.toLowerCase();
+  const procurementType =
+    normalizedProc === "automatic purchasing" ||
+    normalizedProc === "automatic purchase order to supplier"
+      ? "Automatic Purchasing"
+      : "Draft Purchasing (Draft PO)";
+
+  const matchedSupplier =
+    (rawSupplierId ? (suppliers || []).find((s) => s.id === rawSupplierId) : null) ||
+    (rawSupplierName
+      ? (suppliers || []).find((s) => s.name.trim().toLowerCase() === rawSupplierName.toLowerCase())
+      : null) ||
+    null;
 
   const errors = [];
   if (!material) errors.push("Material name is required.");
   if (!Number.isFinite(quantity) || quantity <= 0) errors.push("Quantity must be greater than 0.");
   if (!deliveryDate) errors.push("Delivery Date must be a valid date (YYYY-MM-DD).");
   if (!Number.isFinite(netPricePkr) || netPricePkr < 0) errors.push("Net Price must be a valid non-negative number.");
+  if (hasReorderInput && (!Number.isFinite(reorderPoint) || reorderPoint < 0)) {
+    errors.push("Reorder Point must be 0 or greater.");
+  }
+  if (hasLeadDaysInput && (!Number.isFinite(leadDays) || leadDays < 1)) {
+    errors.push("Lead Days must be at least 1 day.");
+  }
 
   if (errors.length > 0) {
     return { valid: false, errors, entry: null };
@@ -364,14 +398,19 @@ export function validateSingleMaterialEntry(payload, existingMaterials = []) {
       unit,
       deliveryDate,
       netPricePkr: Math.round(netPricePkr),
-      supplierName: supplierName || "Unassigned Supplier",
+      reorderPoint: Number(reorderPoint.toFixed(2)),
+      leadDays: Math.max(1, Math.round(leadDays)),
+      procurementType,
+      supplierId: matchedSupplier?.id || rawSupplierId || "",
+      supplierName: matchedSupplier?.name || rawSupplierName || "Unassigned Supplier",
+      inventoryItemId: payload?.inventoryItemId || "",
       source: payload?.source || "manual",
       createdAt: new Date().toISOString()
     }
   };
 }
 
-export function parseAndImportMaterialsCsv(csvText, existingMaterials = []) {
+export function parseAndImportMaterialsCsv(csvText, existingMaterials = [], suppliers = []) {
   const rows = parseCsvLines(csvText);
   if (rows.length < 2) {
     return {
@@ -390,6 +429,9 @@ export function parseAndImportMaterialsCsv(csvText, existingMaterials = []) {
   const priceIdx = findColumnIndex(headers, ["net price", "net_price", "netprice", "net price pkr", "net price (pkr)"]);
   const unitIdx = findColumnIndex(headers, ["unit", "uom", "unit of measurement"]);
   const supIdx = findColumnIndex(headers, ["supplier", "supplier name", "vendor"]);
+  const ropIdx = findColumnIndex(headers, ["reorder point", "reorder_point", "rop", "reorder level"]);
+  const leadIdx = findColumnIndex(headers, ["lead days", "lead_days", "lead time", "lead time days"]);
+  const procIdx = findColumnIndex(headers, ["procurement type", "procurement_type", "purchasing mode"]);
 
   const missingCols = [];
   if (matIdx === -1) missingCols.push("Material");
@@ -421,6 +463,14 @@ export function parseAndImportMaterialsCsv(csvText, existingMaterials = []) {
     const rawPrice = Number(String(cols[priceIdx] || "").replace(/[^0-9.-]/g, ""));
     const unit = unitIdx !== -1 ? String(cols[unitIdx] || "kg").trim() || "kg" : "kg";
     const supplierName = supIdx !== -1 ? String(cols[supIdx] || "").trim() : "";
+    const rawRop = ropIdx !== -1 ? Number(String(cols[ropIdx] || "").replace(/[^0-9.-]/g, "")) : 10;
+    const rawLead = leadIdx !== -1 ? Number(String(cols[leadIdx] || "").replace(/[^0-9.-]/g, "")) : 2;
+    const rawProc = procIdx !== -1 ? String(cols[procIdx] || "").trim().toLowerCase() : "";
+    const procurementType =
+      rawProc.includes("auto") ? "Automatic Purchasing" : "Draft Purchasing (Draft PO)";
+    const matchedSupplier = supplierName
+      ? (suppliers || []).find((s) => s.name.trim().toLowerCase() === supplierName.toLowerCase())
+      : null;
 
     const rowErrors = [];
     if (!material) rowErrors.push("Material is blank");
@@ -452,7 +502,11 @@ export function parseAndImportMaterialsCsv(csvText, existingMaterials = []) {
       unit,
       deliveryDate,
       netPricePkr: Math.round(rawPrice),
-      supplierName: supplierName || "CSV Imported",
+      reorderPoint: Number.isFinite(rawRop) && rawRop >= 0 ? Number(rawRop.toFixed(2)) : 10,
+      leadDays: Number.isFinite(rawLead) && rawLead >= 1 ? Math.round(rawLead) : 2,
+      procurementType,
+      supplierId: matchedSupplier?.id || "",
+      supplierName: matchedSupplier?.name || supplierName || "CSV Imported",
       source: "csv",
       createdAt: new Date().toISOString()
     };
@@ -1116,3 +1170,574 @@ export function buildOrderDeductionPopupPayload({
   };
 }
 
+// ---------------------------------------------------------------------------
+// MODULE 14: Recipes & BoM Excel/CSV Import (Exact Add New Recipe Modal Fields)
+// ---------------------------------------------------------------------------
+export const RECIPE_BOM_EXCEL_HEADERS = [
+  "Recipe Name",
+  "Category",
+  "Selling Price (PKR)",
+  "Prep Time (Minutes)",
+  "Description",
+  "Component",
+  "Quantity",
+  "Unit of Measurement"
+];
+
+export function buildRecipesExcelRows(menu = [], inventory = []) {
+  const invById = new Map((inventory || []).map((i) => [i.id, i]));
+  const rows = [];
+  for (const item of menu || []) {
+    const components = Array.isArray(item.recipe) && item.recipe.length > 0 ? item.recipe : [];
+    if (components.length === 0) {
+      rows.push([
+        item.name || "",
+        item.category || "Signature Burgers",
+        Number(item.pricePkr) || 0,
+        Number(item.prepMins) || 10,
+        item.description || "",
+        "",
+        0,
+        ""
+      ]);
+      continue;
+    }
+    for (const req of components) {
+      const inv = invById.get(req.inventoryItemId);
+      rows.push([
+        item.name || "",
+        item.category || "Signature Burgers",
+        Number(item.pricePkr) || 0,
+        Number(item.prepMins) || 10,
+        item.description || "",
+        inv?.name || req.componentName || req.inventoryItemId || "",
+        Number(req.quantity) || 0,
+        req.unit || inv?.unit || ""
+      ]);
+    }
+  }
+  return rows;
+}
+
+export function parseAndImportRecipesRows(rows = [], existingMenu = [], inventory = []) {
+  if (!Array.isArray(rows) || rows.length < 2) {
+    return {
+      ok: false,
+      createdRecipes: [],
+      updatedRecipes: [],
+      nextMenu: existingMenu,
+      errors: [
+        "File is empty or missing data rows. Required columns: Recipe Name, Category, Selling Price (PKR), Prep Time (Minutes), Description, Component, Quantity, Unit of Measurement."
+      ],
+      summary: ""
+    };
+  }
+
+  const headers = rows[0];
+  const nameIdx = findColumnIndex(headers, ["recipe name", "name", "dish name", "menu item"]);
+  const catIdx = findColumnIndex(headers, ["category"]);
+  const priceIdx = findColumnIndex(headers, ["selling price pkr", "selling price", "price pkr", "price"]);
+  const prepIdx = findColumnIndex(headers, ["prep time minutes", "prep time", "prep mins", "prep time mins"]);
+  const descIdx = findColumnIndex(headers, ["description", "desc"]);
+  const compIdx = findColumnIndex(headers, ["component", "component name", "ingredient", "raw material", "material"]);
+  const qtyIdx = findColumnIndex(headers, ["quantity", "qty"]);
+  const uomIdx = findColumnIndex(headers, ["unit of measurement", "uom", "unit"]);
+
+  const missingCols = [];
+  if (nameIdx === -1) missingCols.push("Recipe Name");
+  if (priceIdx === -1) missingCols.push("Selling Price (PKR)");
+  if (compIdx === -1) missingCols.push("Component");
+  if (qtyIdx === -1) missingCols.push("Quantity");
+  if (uomIdx === -1) missingCols.push("Unit of Measurement");
+
+  if (missingCols.length > 0) {
+    return {
+      ok: false,
+      createdRecipes: [],
+      updatedRecipes: [],
+      nextMenu: existingMenu,
+      errors: [
+        `Missing required column(s): ${missingCols.join(", ")}. Columns must match Add New Recipe fields: ${RECIPE_BOM_EXCEL_HEADERS.join(", ")}.`
+      ],
+      summary: ""
+    };
+  }
+
+  const grouped = new Map();
+  const errors = [];
+  let lastRecipeName = "";
+
+  for (let r = 1; r < rows.length; r += 1) {
+    const cols = rows[r] || [];
+    const rowNum = r + 1;
+    const rawName = String(cols[nameIdx] || "").trim() || lastRecipeName;
+    if (!rawName) {
+      errors.push(`Row ${rowNum}: Recipe Name is blank.`);
+      continue;
+    }
+    lastRecipeName = rawName;
+    const key = rawName.toLowerCase();
+
+    const category = catIdx !== -1 ? String(cols[catIdx] || "").trim() : "";
+    const rawPrice = Number(String(cols[priceIdx] || "").replace(/[^0-9.-]/g, ""));
+    const rawPrep = prepIdx !== -1 ? Number(String(cols[prepIdx] || "").replace(/[^0-9.-]/g, "")) : NaN;
+    const description = descIdx !== -1 ? String(cols[descIdx] || "").trim() : "";
+    const compText = String(cols[compIdx] || "").trim();
+    const rawQty = Number(String(cols[qtyIdx] || "").replace(/[^0-9.-]/g, ""));
+    const unit = String(cols[uomIdx] || "").trim();
+
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        name: rawName,
+        category: category || "Signature Burgers",
+        pricePkr: Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice) : 0,
+        prepMins: Number.isFinite(rawPrep) && rawPrep > 0 ? Math.round(rawPrep) : 10,
+        description,
+        components: []
+      });
+    } else {
+      const entry = grouped.get(key);
+      if (!entry.pricePkr && Number.isFinite(rawPrice) && rawPrice > 0) entry.pricePkr = Math.round(rawPrice);
+      if (!entry.description && description) entry.description = description;
+      if (category && entry.category === "Signature Burgers") entry.category = category;
+    }
+
+    if (!compText || !Number.isFinite(rawQty) || rawQty <= 0 || !unit) {
+      errors.push(`Row ${rowNum} (${rawName}): Component, Quantity (> 0), and Unit of Measurement are required.`);
+      continue;
+    }
+
+    const matchedInv = (inventory || []).find(
+      (inv) =>
+        inv.id.toLowerCase() === compText.toLowerCase() ||
+        String(inv.sku || "").toLowerCase() === compText.toLowerCase() ||
+        String(inv.name || "").trim().toLowerCase() === compText.toLowerCase()
+    );
+
+    grouped.get(key).components.push({
+      inventoryItemId: matchedInv?.id || `custom-comp-${compText.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      componentName: matchedInv?.name || compText,
+      quantity: Number(rawQty.toFixed(4)),
+      unit: unit || matchedInv?.unit || "kg"
+    });
+  }
+
+  let nextMenu = [...(existingMenu || [])];
+  const createdRecipes = [];
+  const updatedRecipes = [];
+
+  let idxCounter = 0;
+  for (const [, rec] of grouped.entries()) {
+    idxCounter += 1;
+    if (!rec.pricePkr || rec.pricePkr <= 0) {
+      errors.push(`Recipe "${rec.name}": Selling Price (PKR) must be greater than 0.`);
+      continue;
+    }
+    if (rec.components.length === 0) {
+      errors.push(`Recipe "${rec.name}": At least one valid BoM component row is required.`);
+      continue;
+    }
+
+    const existingIdx = nextMenu.findIndex(
+      (m) => String(m.name || "").trim().toLowerCase() === rec.name.toLowerCase()
+    );
+    if (existingIdx >= 0) {
+      const updated = {
+        ...nextMenu[existingIdx],
+        category: rec.category || nextMenu[existingIdx].category,
+        pricePkr: rec.pricePkr,
+        prepMins: rec.prepMins || nextMenu[existingIdx].prepMins || 10,
+        description: rec.description || nextMenu[existingIdx].description,
+        recipe: rec.components
+      };
+      nextMenu[existingIdx] = updated;
+      updatedRecipes.push(updated);
+    } else {
+      const slug = rec.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, "")
+        .slice(0, 32);
+      const created = {
+        id: `recipe-imp-${slug || "dish"}-${Date.now()}-${idxCounter}`,
+        name: rec.name,
+        category: rec.category || "Signature Burgers",
+        pricePkr: rec.pricePkr,
+        prepMins: rec.prepMins || 10,
+        description: rec.description || `${rec.name} crafted fresh to order.`,
+        artwork: "crispy-zinger",
+        imageUrl: "/assets/food/classic-zinger.webp",
+        badge: "Imported",
+        recipe: rec.components
+      };
+      nextMenu = [created, ...nextMenu];
+      createdRecipes.push(created);
+    }
+  }
+
+  const totalAffected = createdRecipes.length + updatedRecipes.length;
+  if (totalAffected === 0) {
+    return {
+      ok: false,
+      createdRecipes: [],
+      updatedRecipes: [],
+      nextMenu: existingMenu,
+      errors: errors.length > 0 ? errors : ["No valid recipe rows found to import."],
+      summary: ""
+    };
+  }
+
+  return {
+    ok: true,
+    createdRecipes,
+    updatedRecipes,
+    nextMenu,
+    errors,
+    summary: `Imported ${createdRecipes.length} new recipe(s) and updated ${updatedRecipes.length} existing recipe(s).`
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MODULE 15: Sales Orders CSV/Excel Import
+// ---------------------------------------------------------------------------
+export function parseAndImportSalesOrdersRows(rows = [], existingOrders = [], menu = []) {
+  if (!Array.isArray(rows) || rows.length < 2) {
+    return {
+      ok: false,
+      newOrders: [],
+      skippedDuplicates: 0,
+      errors: ["File is empty or missing rows. Expected headers: Order #, Customer, Channel, Items Ordered, Payment, Status, Total (PKR)."],
+      summary: ""
+    };
+  }
+
+  const headers = rows[0];
+  const orderNumIdx = findColumnIndex(headers, ["order", "order #", "order number", "order no"]);
+  const tokenIdx = findColumnIndex(headers, ["token", "token #", "token number"]);
+  const dateIdx = findColumnIndex(headers, ["date", "created at", "order date"]);
+  const custIdx = findColumnIndex(headers, ["customer", "customer name"]);
+  const channelIdx = findColumnIndex(headers, ["channel", "source"]);
+  const fulfillIdx = findColumnIndex(headers, ["fulfillment", "fulfillment type", "type"]);
+  const itemsIdx = findColumnIndex(headers, ["items ordered", "items", "order items"]);
+  const payIdx = findColumnIndex(headers, ["payment", "payment method"]);
+  const statusIdx = findColumnIndex(headers, ["status", "order status"]);
+  const totalIdx = findColumnIndex(headers, ["total pkr", "total (pkr)", "total", "amount"]);
+
+  if (custIdx === -1 && totalIdx === -1) {
+    return {
+      ok: false,
+      newOrders: [],
+      skippedDuplicates: 0,
+      errors: ["Missing required Sales Order columns (Customer and Total (PKR))."],
+      summary: ""
+    };
+  }
+
+  const knownOrderNums = new Set(
+    (existingOrders || []).map((o) => String(o.orderNumber || "").trim().toLowerCase())
+  );
+  const newOrders = [];
+  const errors = [];
+  let skippedDuplicates = 0;
+
+  for (let r = 1; r < rows.length; r += 1) {
+    const cols = rows[r] || [];
+    const rowNum = r + 1;
+    const customerName = custIdx !== -1 ? String(cols[custIdx] || "").trim() : "";
+    const totalPkr = totalIdx !== -1 ? Number(String(cols[totalIdx] || "").replace(/[^0-9.-]/g, "")) : 0;
+
+    if (!customerName) {
+      errors.push(`Row ${rowNum}: Customer name is blank.`);
+      continue;
+    }
+
+    const rawOrdNum = orderNumIdx !== -1 ? String(cols[orderNumIdx] || "").replace(/^#/, "").trim() : "";
+    const orderNumber = rawOrdNum || `ORD-IMP-${Date.now().toString().slice(-4)}${r}`;
+    if (knownOrderNums.has(orderNumber.toLowerCase())) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    knownOrderNums.add(orderNumber.toLowerCase());
+
+    const rawItems = itemsIdx !== -1 ? String(cols[itemsIdx] || "").trim() : "";
+    const parsedItems = rawItems
+      ? rawItems
+          .split(",")
+          .map((part) => {
+            const m = part.trim().match(/^(\d+)\s*[x×]\s*(.+)$/i);
+            const qty = m ? Math.max(1, Number(m[1]) || 1) : 1;
+            const itemName = (m ? m[2] : part).trim();
+            const matchedMenu = (menu || []).find(
+              (mi) => String(mi.name || "").trim().toLowerCase() === itemName.toLowerCase()
+            );
+            return {
+              menuItemId: matchedMenu?.id || `imp-item-${itemName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+              name: matchedMenu?.name || itemName || "Menu Item",
+              quantity: qty,
+              pricePkr: matchedMenu?.pricePkr || Math.round((Number.isFinite(totalPkr) ? totalPkr : 0) / qty)
+            };
+          })
+          .filter((it) => it.name)
+      : [
+          {
+            menuItemId: menu[0]?.id || "imp-item-default",
+            name: menu[0]?.name || "Imported Order Item",
+            quantity: 1,
+            pricePkr: Math.max(0, Math.round(Number.isFinite(totalPkr) ? totalPkr : 0))
+          }
+        ];
+
+    const finalTotal =
+      Number.isFinite(totalPkr) && totalPkr > 0
+        ? Math.round(totalPkr)
+        : parsedItems.reduce((s, it) => s + it.pricePkr * it.quantity, 0);
+
+    const rawStatus = statusIdx !== -1 ? String(cols[statusIdx] || "").trim() : "Pending";
+    const validStatuses = ["Pending", "Preparing", "Ready", "Out for Delivery", "Delivered", "Cancelled"];
+    const status =
+      validStatuses.find((s) => s.toLowerCase() === rawStatus.toLowerCase()) || "Pending";
+
+    const rawDate = dateIdx !== -1 ? String(cols[dateIdx] || "").trim() : "";
+    const parsedDate = rawDate && !Number.isNaN(new Date(rawDate).getTime())
+      ? new Date(rawDate).toISOString()
+      : new Date().toISOString();
+
+    newOrders.push({
+      id: `ord-csv-${Date.now()}-${r}`,
+      orderNumber,
+      tokenNumber: tokenIdx !== -1 && cols[tokenIdx] && cols[tokenIdx] !== "-" ? String(cols[tokenIdx]).trim() : `T-${100 + r}`,
+      createdAt: parsedDate,
+      customerName,
+      source: (channelIdx !== -1 && String(cols[channelIdx] || "").trim()) || "Website",
+      fulfillmentType: (fulfillIdx !== -1 && String(cols[fulfillIdx] || "").trim()) || "Delivery",
+      paymentMethod: (payIdx !== -1 && String(cols[payIdx] || "").trim()) || "Cash on Delivery",
+      status,
+      items: parsedItems,
+      subtotalPkr: finalTotal,
+      discountPkr: 0,
+      taxPkr: 0,
+      deliveryFeePkr: 0,
+      totalPkr: finalTotal,
+      inventoryDeducted: status === "Delivered"
+    });
+  }
+
+  if (newOrders.length === 0) {
+    return {
+      ok: false,
+      newOrders: [],
+      skippedDuplicates,
+      errors:
+        errors.length > 0
+          ? errors
+          : [skippedDuplicates > 0 ? `All ${skippedDuplicates} row(s) already exist in All Sales Orders.` : "No valid order rows found."],
+      summary: ""
+    };
+  }
+
+  return {
+    ok: true,
+    newOrders,
+    skippedDuplicates,
+    errors,
+    summary: `Imported ${newOrders.length} sales order(s)${skippedDuplicates > 0 ? ` (${skippedDuplicates} duplicate skipped)` : ""}.`
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MODULE 16: General Ledger CSV/Excel Import
+// ---------------------------------------------------------------------------
+export function parseAndImportJournalEntriesRows(rows = [], existingEntries = []) {
+  if (!Array.isArray(rows) || rows.length < 2) {
+    return {
+      ok: false,
+      newEntries: [],
+      skippedDuplicates: 0,
+      errors: ["File is empty or missing rows. Expected headers: Entry #, Date, Reference, Description, Debit Account, Credit Account, Amount (PKR)."],
+      summary: ""
+    };
+  }
+
+  const headers = rows[0];
+  const entryIdx = findColumnIndex(headers, ["entry", "entry #", "entry number"]);
+  const dateIdx = findColumnIndex(headers, ["date", "entry date"]);
+  const refIdx = findColumnIndex(headers, ["reference", "ref"]);
+  const descIdx = findColumnIndex(headers, ["description", "narration", "memo"]);
+  const debitIdx = findColumnIndex(headers, ["debit account", "debit", "dr"]);
+  const creditIdx = findColumnIndex(headers, ["credit account", "credit", "cr"]);
+  const amtIdx = findColumnIndex(headers, ["amount pkr", "amount (pkr)", "amount"]);
+
+  if (debitIdx === -1 || creditIdx === -1 || amtIdx === -1) {
+    return {
+      ok: false,
+      newEntries: [],
+      skippedDuplicates: 0,
+      errors: ["Missing required General Ledger columns: Debit Account, Credit Account, and Amount (PKR)."],
+      summary: ""
+    };
+  }
+
+  const existingNums = new Set(
+    (existingEntries || []).map((j) => String(j.entryNumber || "").trim().toLowerCase())
+  );
+  const newEntries = [];
+  const errors = [];
+  let skippedDuplicates = 0;
+
+  for (let r = 1; r < rows.length; r += 1) {
+    const cols = rows[r] || [];
+    const rowNum = r + 1;
+    const debitAccount = String(cols[debitIdx] || "").trim();
+    const creditAccount = String(cols[creditIdx] || "").trim();
+    const amountPkr = Number(String(cols[amtIdx] || "").replace(/[^0-9.-]/g, ""));
+    if (!debitAccount || !creditAccount || !Number.isFinite(amountPkr) || amountPkr <= 0) {
+      errors.push(`Row ${rowNum}: Debit Account, Credit Account, and positive Amount are required.`);
+      continue;
+    }
+
+    const rawEntryNum = entryIdx !== -1 ? String(cols[entryIdx] || "").trim() : "";
+    const entryNumber = rawEntryNum || `JE-IMP-${Date.now().toString().slice(-4)}${r}`;
+    if (existingNums.has(entryNumber.toLowerCase())) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    existingNums.add(entryNumber.toLowerCase());
+
+    newEntries.push({
+      id: `je-csv-${Date.now()}-${r}`,
+      entryNumber,
+      date: (dateIdx !== -1 && normalizeIsoDate(cols[dateIdx])) || new Date().toISOString().slice(0, 10),
+      reference: (refIdx !== -1 && String(cols[refIdx] || "").trim()) || "CSV-IMPORT",
+      description: (descIdx !== -1 && String(cols[descIdx] || "").trim()) || `${debitAccount} / ${creditAccount}`,
+      debitAccount,
+      creditAccount,
+      amountPkr: Math.round(amountPkr)
+    });
+  }
+
+  if (newEntries.length === 0) {
+    return {
+      ok: false,
+      newEntries: [],
+      skippedDuplicates,
+      errors:
+        errors.length > 0
+          ? errors
+          : [skippedDuplicates > 0 ? `All ${skippedDuplicates} journal entry row(s) already exist.` : "No valid journal entries found."],
+      summary: ""
+    };
+  }
+
+  return {
+    ok: true,
+    newEntries,
+    skippedDuplicates,
+    errors,
+    summary: `Imported ${newEntries.length} General Ledger entry(s)${skippedDuplicates > 0 ? ` (${skippedDuplicates} duplicate skipped)` : ""}.`
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MODULE 17: Auto-Sync Delivered Sales Orders -> Sales Invoices & Pay
+// ---------------------------------------------------------------------------
+export function getPaymentDestinationForMethod(paymentMethod = "Cash") {
+  const m = String(paymentMethod || "Cash").toLowerCase();
+  if (m.includes("card") || m.includes("bank") || m.includes("jazz") || m.includes("easy") || m.includes("online") || m.includes("split")) {
+    return {
+      label: "Meezan Bank / Card Account",
+      glAccount: "1020 · Meezan Bank Main"
+    };
+  }
+  return {
+    label: "POS Cash Drawer",
+    glAccount: "1010 · Cash Drawer"
+  };
+}
+
+export function syncDeliveredOrderToSalesInvoice(
+  order,
+  existingSalesInvoices = [],
+  taxRatePct = 16,
+  nowIso = new Date().toISOString()
+) {
+  if (!order || order.status === "Cancelled") {
+    return { created: false, updated: false, invoice: null, nextSalesInvoices: existingSalesInvoices };
+  }
+
+  const existing = (existingSalesInvoices || []).find(
+    (inv) =>
+      (inv.orderId && order.id && inv.orderId === order.id) ||
+      (inv.orderNumber && order.orderNumber && inv.orderNumber === order.orderNumber)
+  );
+
+  if (existing) {
+    return {
+      created: false,
+      updated: false,
+      invoice: existing,
+      nextSalesInvoices: existingSalesInvoices
+    };
+  }
+
+  const createdRes = createLinkedSalesInvoiceFromOrder(
+    { ...order, status: "Delivered" },
+    existingSalesInvoices,
+    taxRatePct,
+    nowIso
+  );
+  if (!createdRes.ok || !createdRes.invoice) {
+    return { created: false, updated: false, invoice: null, nextSalesInvoices: existingSalesInvoices };
+  }
+
+  // If the delivered order is Cash on Delivery (COD), mark it "Unpaid (COD)" so the user
+  // clearly sees it on Sales Invoices & Pay with an active "Collect Payment" option!
+  // For prepaid methods (Card, Online Card, Bank Transfer, Split, POS Cash), mark Paid immediately.
+  const isCod = String(order.paymentMethod || "").toLowerCase().includes("cash on delivery") ||
+    String(order.paymentMethod || "").toLowerCase() === "cod";
+  const dest = getPaymentDestinationForMethod(order.paymentMethod);
+
+  const invoice = {
+    ...createdRes.invoice,
+    orderStatus: "Delivered",
+    paidPkr: isCod ? 0 : createdRes.invoice.totalPkr,
+    status: isCod ? "Unpaid (COD)" : "Paid",
+    paymentDestination: isCod ? `Pending COD → ${dest.label}` : dest.label,
+    paidAt: isCod ? null : nowIso
+  };
+
+  return {
+    created: true,
+    updated: false,
+    invoice,
+    nextSalesInvoices: [invoice, ...(existingSalesInvoices || [])]
+  };
+}
+
+export function syncAllDeliveredOrdersToSalesInvoices(
+  orders = [],
+  existingSalesInvoices = [],
+  taxRatePct = 16
+) {
+  let nextInvoices = [...(existingSalesInvoices || [])];
+  const createdInvoices = [];
+
+  for (const order of orders || []) {
+    if (order.status !== "Delivered") continue;
+    const res = syncDeliveredOrderToSalesInvoice(
+      order,
+      nextInvoices,
+      taxRatePct,
+      order.createdAt || new Date().toISOString()
+    );
+    if (res.created && res.invoice) {
+      nextInvoices = res.nextSalesInvoices;
+      createdInvoices.push(res.invoice);
+    }
+  }
+
+  return {
+    changed: createdInvoices.length > 0,
+    createdCount: createdInvoices.length,
+    nextSalesInvoices: nextInvoices
+  };
+}

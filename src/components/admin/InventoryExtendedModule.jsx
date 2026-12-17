@@ -20,6 +20,7 @@ import { calculateReorderPoint } from "../../utils/erpLogic";
 import { computeStockTakeVariances, convertQuantityByUom } from "../../utils/erpExtensions";
 import { getBatchLifecycleStatus, getPriorityBatchIdsByMode } from "../../utils/erpAdvancedLogic";
 import { formatPKR, formatRelativeTime, formatStockQuantity } from "../../utils/storeLogic";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 const WASTAGE_REASONS = [
   "Spoilage / Expired",
@@ -58,6 +59,18 @@ function InventoryExtendedModule({
   const [convTo, setConvTo] = useState("recipe");
   const [convRuleId, setConvRuleId] = useState(erp?.uomRules?.[0]?.id || "");
 
+  // Material Reorder Configuration Modal State
+  const [ropModalOpen, setRopModalOpen] = useState(false);
+  const [ropModalItemId, setRopModalItemId] = useState("");
+  const [ropModalLeadDays, setRopModalLeadDays] = useState("2");
+  const [ropModalSafetyBuffer, setRopModalSafetyBuffer] = useState("1.25");
+  const [ropModalAvgDaily, setRopModalAvgDaily] = useState("5");
+  const [ropModalValue, setRopModalValue] = useState("");
+  const [ropModalCustomOverride, setRopModalCustomOverride] = useState(false);
+  const [ropModalProcurementType, setRopModalProcurementType] = useState("Draft PO");
+  const [ropModalSupplierId, setRopModalSupplierId] = useState("");
+  const [ropModalError, setRopModalError] = useState("");
+
   // ---- Screen 18: Batch & Expiry State (FEFO / FIFO) ----
   const [batchInvId, setBatchInvId] = useState(inventory[0]?.id || "");
   const [batchQty, setBatchQty] = useState("20");
@@ -92,6 +105,117 @@ function InventoryExtendedModule({
 
   const invById = useMemo(() => new Map(inventory.map((i) => [i.id, i])), [inventory]);
 
+  const resolveMaterialProcurementType = (item, meta) => {
+    if (
+      meta?.procurementType === "Automatic Purchase Order to Supplier" ||
+      meta?.procurementType === "Draft PO"
+    ) {
+      return meta.procurementType;
+    }
+    const perMatMode = erp?.autoPoConfig?.perMaterialModes?.[item.id];
+    if (perMatMode === "full_auto_dispatch" || perMatMode === "full-auto") {
+      return "Automatic Purchase Order to Supplier";
+    }
+    if (perMatMode === "draft_approval") {
+      return "Draft PO";
+    }
+    if (
+      item.procurementType === "Automatic Purchase Order to Supplier" ||
+      item.procurementType === "Automatic Purchase order to Supplier"
+    ) {
+      return "Automatic Purchase Order to Supplier";
+    }
+    return "Draft PO";
+  };
+
+  const openRopConfigModal = (targetItem) => {
+    const item = targetItem || inventory[0];
+    if (!item) return;
+    const meta = erp?.planningMeta?.[item.id] || {
+      avgDailyConsumption: 5,
+      planningLeadTimeDays: item.leadDays || 2,
+      safetyBufferValue: 1.25
+    };
+    const leadDays = meta.planningLeadTimeDays ?? item.leadDays ?? 2;
+    const safetyBuf = meta.safetyBufferValue ?? 1.25;
+    const avgDaily = meta.avgDailyConsumption ?? 5;
+    const autoCalcRop = calculateReorderPoint(avgDaily, leadDays, safetyBuf);
+    const hasOverride =
+      meta.reorderPointOverride !== undefined &&
+      meta.reorderPointOverride !== null &&
+      Number(meta.reorderPointOverride) > 0;
+    const effectiveRop = hasOverride ? Number(meta.reorderPointOverride) : autoCalcRop;
+    const procType = resolveMaterialProcurementType(item, meta);
+    const defaultSupId =
+      meta.autoPoSupplierId ||
+      item.supplierId ||
+      suppliers?.[0]?.id ||
+      "";
+
+    setRopModalItemId(item.id);
+    setRopModalLeadDays(String(leadDays));
+    setRopModalSafetyBuffer(String(safetyBuf));
+    setRopModalAvgDaily(String(avgDaily));
+    setRopModalValue(String(effectiveRop));
+    setRopModalCustomOverride(hasOverride);
+    setRopModalProcurementType(procType);
+    setRopModalSupplierId(defaultSupId);
+    setRopModalError("");
+    setRopModalOpen(true);
+  };
+
+  const handleRopModalMaterialSwitch = (nextId) => {
+    const nextItem = invById.get(nextId);
+    if (nextItem) openRopConfigModal(nextItem);
+  };
+
+  const handleSaveRopModal = (e) => {
+    e.preventDefault();
+    if (!ropModalItemId) return;
+    const parsedLead = Math.max(1, Number(ropModalLeadDays) || 1);
+    const parsedSafety = Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25);
+    const parsedAvgDaily = Math.max(0.5, Number(ropModalAvgDaily) || 5);
+    const parsedRop = Number(ropModalValue);
+
+    if (!Number.isFinite(parsedRop) || parsedRop <= 0) {
+      setRopModalError("Please enter a valid Re-order Point greater than 0.");
+      return;
+    }
+
+    if (
+      ropModalProcurementType === "Automatic Purchase Order to Supplier" &&
+      !ropModalSupplierId
+    ) {
+      setRopModalError("Please select a Supplier Name for Automatic Purchase Order dispatch.");
+      return;
+    }
+
+    const autoCalc = calculateReorderPoint(parsedAvgDaily, parsedLead, parsedSafety);
+    const selectedSup = suppliers.find((s) => s.id === ropModalSupplierId);
+
+    onUpdateRopRule(ropModalItemId, {
+      planningLeadTimeDays: parsedLead,
+      safetyBufferValue: parsedSafety,
+      avgDailyConsumption: parsedAvgDaily,
+      reorderPointOverride:
+        ropModalCustomOverride && Math.abs(parsedRop - autoCalc) > 0.001
+          ? parsedRop
+          : null,
+      procurementType: ropModalProcurementType,
+      autoPoSupplierId:
+        ropModalProcurementType === "Automatic Purchase Order to Supplier"
+          ? ropModalSupplierId
+          : "",
+      autoPoSupplierName:
+        ropModalProcurementType === "Automatic Purchase Order to Supplier"
+          ? selectedSup?.name || ""
+          : "",
+      showSavedToast: true
+    });
+
+    setRopModalOpen(false);
+  };
+
   // ==================== SCREEN 17: ROP & UoM RULES ====================
   if (screen === "rop-uom") {
     const uomRules = erp?.uomRules || [];
@@ -99,43 +223,63 @@ function InventoryExtendedModule({
     const convertedVal = activeConvRule
       ? convertQuantityByUom(Number(convQty) || 0, convFrom, convTo, activeConvRule)
       : 0;
+    const modalItem = invById.get(ropModalItemId);
+    const modalAutoCalcRop = calculateReorderPoint(
+      Math.max(0.5, Number(ropModalAvgDaily) || 5),
+      Math.max(1, Number(ropModalLeadDays) || 1),
+      Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25)
+    );
 
     return (
       <div className="space-y-6 animate-tab-enter">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
-            Reorder Point (ROP) &amp; UoM Conversion Rules
-          </h1>
-          <p className="text-sm text-[#574E42] mt-1">
-            Exact SRS Reorder Point Formula:{" "}
-            <code
-              data-testid="exact-rop-formula"
-              className="rounded bg-[#FEF9C3] px-2 py-0.5 font-mono text-xs font-bold text-[#92400E]"
-            >
-              ROP = Safety Buffer Value × Lead Time (Days) × Average Daily Usage
-            </code>
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
+              Reorder Point (ROP) &amp; UoM Conversion Rules
+            </h1>
+            <p className="text-sm text-[#574E42] mt-1">
+              Formula:{" "}
+              <code
+                data-testid="exact-rop-formula"
+                className="rounded bg-[#FAF6EC] border border-[#E7E0D5] px-2 py-0.5 font-mono text-xs font-semibold text-[#1E1B18]"
+              >
+                ROP = Safety Buffer × Lead Days × Average Daily Usage
+              </code>
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="open-rop-config-modal-btn"
+            onClick={() => openRopConfigModal(inventory[0])}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#1E1B18] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#FDE047] hover:bg-[#332E29] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Calculator className="h-4 w-4 text-[#D97706]" />
+            Configure Material Reorder
+          </button>
         </div>
 
         {/* Editable ROP Rules Table */}
         <section className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-[#FAF6EC]">
+          <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-[#FAF8F4] flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-[#1E1B18] flex items-center gap-2">
               <Calculator className="h-4 w-4 text-[#B45309]" />
-              Automatic Reorder Point (ROP) Parameters
+              Material Reorder Point (ROP) &amp; Procurement Rules
             </h2>
+            <span className="text-xs text-[#786F63]">
+              Click Configure on any material to set ROP, Lead Days &amp; Automatic vs Draft PO
+            </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
+              <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-semibold">
                 <tr>
                   <th className="px-4 py-3">Material</th>
                   <th className="px-4 py-3 text-right">Current Stock</th>
-                  <th className="px-4 py-3 text-center">Safety Buffer Value</th>
-                  <th className="px-4 py-3 text-center">Lead Time (Days)</th>
-                  <th className="px-4 py-3 text-center">Average Daily Usage</th>
-                  <th className="px-4 py-3 text-right">Computed ROP</th>
+                  <th className="px-4 py-3 text-center">Lead Days</th>
+                  <th className="px-4 py-3 text-right">Re-order Point</th>
+                  <th className="px-4 py-3">Procurement Type &amp; Supplier</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Rule</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3EEE6]">
@@ -146,73 +290,84 @@ function InventoryExtendedModule({
                     safetyBufferValue: 1.25
                   };
                   const safetyBuffer = meta.safetyBufferValue ?? 1.25;
-                  const rop = calculateReorderPoint(
+                  const computedRop = calculateReorderPoint(
                     meta.avgDailyConsumption,
                     meta.planningLeadTimeDays,
                     safetyBuffer
                   );
+                  const hasOverride =
+                    meta.reorderPointOverride !== undefined &&
+                    meta.reorderPointOverride !== null &&
+                    Number(meta.reorderPointOverride) > 0;
+                  const rop = hasOverride ? Number(meta.reorderPointOverride) : computedRop;
                   const triggered = item.currentStock <= rop;
+                  const procType = resolveMaterialProcurementType(item, meta);
+                  const isAutoPo = procType === "Automatic Purchase Order to Supplier";
+                  const assignedSup =
+                    suppliers.find((s) => s.id === (meta.autoPoSupplierId || item.supplierId))?.name ||
+                    meta.autoPoSupplierName ||
+                    item.supplierName ||
+                    "Unassigned";
+
                   return (
-                    <tr key={item.id} className="hover:bg-[#FAF6EC]/50">
-                      <td className="px-4 py-3 font-bold text-[#1E1B18]">
+                    <tr key={item.id} className="hover:bg-[#FAF8F4]">
+                      <td className="px-4 py-3 font-semibold text-[#1E1B18]">
                         {item.name}
-                        <span className="ml-1.5 font-mono text-[10px] text-[#786F63]">({item.unit})</span>
+                        <span className="ml-1.5 font-mono text-[11px] font-normal text-[#786F63]">
+                          ({item.unit})
+                        </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-[#1E1B18]">
                         {formatStockQuantity(item.currentStock, item.unit)}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <input
                           type="number"
-                          min={0.1}
-                          step={0.1}
-                          value={safetyBuffer}
-                          onChange={(e) =>
-                            onUpdateRopRule(item.id, {
-                              safetyBufferValue: Math.max(0.1, Number(e.target.value) || 0.1)
-                            })
-                          }
-                          className="w-20 rounded-lg border border-[#D8CFC2] bg-[#FAF6EC] px-2 py-1 text-center font-mono font-bold"
-                        />
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <input
-                          type="number"
                           min={1}
-                          value={meta.planningLeadTimeDays}
+                          aria-label={`Lead days for ${item.name}`}
+                          value={meta.planningLeadTimeDays ?? item.leadDays ?? 2}
                           onChange={(e) =>
                             onUpdateRopRule(item.id, {
                               planningLeadTimeDays: Math.max(1, Number(e.target.value) || 1)
                             })
                           }
-                          className="w-16 rounded-lg border border-[#D8CFC2] bg-[#FAF6EC] px-2 py-1 text-center font-mono font-bold"
+                          className="w-16 rounded-lg border border-[#D8CFC2] bg-white px-2 py-1 text-center font-mono tabular-nums font-semibold text-[#1E1B18]"
                         />
                       </td>
-                      <td className="px-4 py-3 text-center">
-                        <input
-                          type="number"
-                          min={0.5}
-                          step={0.5}
-                          value={meta.avgDailyConsumption}
-                          onChange={(e) =>
-                            onUpdateRopRule(item.id, {
-                              avgDailyConsumption: Math.max(0.5, Number(e.target.value) || 0.5)
-                            })
-                          }
-                          className="w-20 rounded-lg border border-[#D8CFC2] bg-[#FAF6EC] px-2 py-1 text-center font-mono font-bold"
-                        />
+                      <td className="px-4 py-3 text-right font-mono tabular-nums">
+                        <span className="font-bold text-[#1E1B18]">
+                          {rop} {item.unit}
+                        </span>
+                        <span className="block text-[10px] text-[#786F63]">
+                          {hasOverride ? "Manual ROP" : "Auto-calculated"}
+                        </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-extrabold text-[#B45309]">
-                        {rop} {item.unit}
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#1E1B18]">
+                          {isAutoPo ? "Automatic PO to Supplier" : "Draft PO"}
+                        </p>
+                        <p className="text-[11px] text-[#786F63] mt-0.5">
+                          {isAutoPo ? `Supplier: ${assignedSup}` : "Queued for Admin Approval"}
+                        </p>
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
-                            triggered ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-800"
+                          className={`inline-flex items-center font-semibold text-xs ${
+                            triggered ? "text-[#B91C1C]" : "text-[#15803D]"
                           }`}
                         >
                           {triggered ? "Reorder Triggered" : "Healthy"}
                         </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          data-testid={`configure-rop-btn-${item.id}`}
+                          onClick={() => openRopConfigModal(item)}
+                          className="rounded-lg border border-[#D8CFC2] bg-white px-3 py-1.5 text-xs font-semibold text-[#1E1B18] hover:bg-[#FAF6EC] transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Configure
+                        </button>
                       </td>
                     </tr>
                   );
@@ -221,6 +376,316 @@ function InventoryExtendedModule({
             </table>
           </div>
         </section>
+
+        {/* Material Reorder Configuration Modal */}
+        {ropModalOpen && (
+          <div
+            data-testid="rop-config-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rop-config-modal-title"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-[#1E1B18]/45 backdrop-blur-[2px] p-4"
+          >
+            <div className="w-full max-w-lg rounded-2xl bg-white border border-[#E7E0D5] shadow-xl overflow-hidden animate-modal-in">
+              <div className="px-6 py-4 border-b border-[#EFE9DF] bg-[#FAF8F4] flex items-center justify-between gap-3">
+                <div>
+                  <h2
+                    id="rop-config-modal-title"
+                    className="font-display text-lg font-bold text-[#1E1B18]"
+                  >
+                    Material Reorder Configuration
+                  </h2>
+                  <p className="text-xs text-[#786F63] mt-0.5">
+                    Set Re-order Point, Lead Days, and Automatic PO or Draft PO workflow.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRopModalOpen(false)}
+                  aria-label="Close modal"
+                  className="rounded-lg p-1.5 text-[#786F63] hover:bg-[#EFE9DF] hover:text-[#1E1B18] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveRopModal} className="p-6 space-y-5 text-xs">
+                {/* Material Selector */}
+                <div>
+                  <label className="block font-semibold text-[#1E1B18] mb-1.5">
+                    Raw Material
+                  </label>
+                  <SearchableSelect
+                    data-testid="rop-modal-material-select"
+                    value={ropModalItemId}
+                    onChange={(e) => handleRopModalMaterialSwitch(e.target.value)}
+                    placeholder="Search material..."
+                    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 text-sm font-medium text-[#1E1B18]"
+                  >
+                    {inventory.map((inv) => (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.name} ({formatStockQuantity(inv.currentStock, inv.unit)} in stock)
+                      </option>
+                    ))}
+                  </SearchableSelect>
+                </div>
+
+                {/* Re-order Point & Lead Days */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="rop-modal-reorder-point"
+                        className="font-semibold text-[#1E1B18]"
+                      >
+                        Re-order Point ({modalItem?.unit || "units"})
+                      </label>
+                      {ropModalCustomOverride && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRopModalCustomOverride(false);
+                            setRopModalValue(String(modalAutoCalcRop));
+                          }}
+                          className="text-[11px] font-semibold text-[#B45309] hover:underline cursor-pointer"
+                        >
+                          Use Auto ({modalAutoCalcRop})
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="rop-modal-reorder-point"
+                      data-testid="rop-modal-reorder-point"
+                      type="number"
+                      min={0.1}
+                      step="any"
+                      value={ropModalValue}
+                      onChange={(e) => {
+                        setRopModalValue(e.target.value);
+                        setRopModalCustomOverride(true);
+                        setRopModalError("");
+                      }}
+                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 font-mono tabular-nums text-sm font-semibold text-[#1E1B18] focus:border-[#1E1B18] focus:outline-none"
+                    />
+                    <p className="text-[11px] text-[#786F63] mt-1 font-mono tabular-nums">
+                      Auto-calculated: {modalAutoCalcRop} {modalItem?.unit || ""}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="rop-modal-lead-days"
+                      className="block font-semibold text-[#1E1B18] mb-1.5"
+                    >
+                      Lead Days
+                    </label>
+                    <input
+                      id="rop-modal-lead-days"
+                      data-testid="rop-modal-lead-days"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={ropModalLeadDays}
+                      onChange={(e) => {
+                        const nextLead = e.target.value;
+                        setRopModalLeadDays(nextLead);
+                        if (!ropModalCustomOverride) {
+                          const recalc = calculateReorderPoint(
+                            Math.max(0.5, Number(ropModalAvgDaily) || 5),
+                            Math.max(1, Number(nextLead) || 1),
+                            Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25)
+                          );
+                          setRopModalValue(String(recalc));
+                        }
+                      }}
+                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 font-mono tabular-nums text-sm font-semibold text-[#1E1B18] focus:border-[#1E1B18] focus:outline-none"
+                    />
+                    <p className="text-[11px] text-[#786F63] mt-1">
+                      Supplier delivery transit days
+                    </p>
+                  </div>
+                </div>
+
+                {/* Formula Inputs (Safety Buffer & Avg Daily Usage) */}
+                <div className="grid grid-cols-2 gap-4 pt-1 border-t border-[#F3EEE6]">
+                  <div>
+                    <label
+                      htmlFor="rop-modal-safety"
+                      className="block font-medium text-[#574E42] mb-1"
+                    >
+                      Safety Buffer Multiplier
+                    </label>
+                    <input
+                      id="rop-modal-safety"
+                      type="number"
+                      min={0.1}
+                      step={0.1}
+                      value={ropModalSafetyBuffer}
+                      onChange={(e) => {
+                        const nextBuf = e.target.value;
+                        setRopModalSafetyBuffer(nextBuf);
+                        if (!ropModalCustomOverride) {
+                          const recalc = calculateReorderPoint(
+                            Math.max(0.5, Number(ropModalAvgDaily) || 5),
+                            Math.max(1, Number(ropModalLeadDays) || 1),
+                            Math.max(0.1, Number(nextBuf) || 1.25)
+                          );
+                          setRopModalValue(String(recalc));
+                        }
+                      }}
+                      className="w-full rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] px-3 py-2 font-mono tabular-nums text-xs font-semibold text-[#1E1B18]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="rop-modal-avg-daily"
+                      className="block font-medium text-[#574E42] mb-1"
+                    >
+                      Avg Daily Usage ({modalItem?.unit || "units"})
+                    </label>
+                    <input
+                      id="rop-modal-avg-daily"
+                      type="number"
+                      min={0.5}
+                      step={0.5}
+                      value={ropModalAvgDaily}
+                      onChange={(e) => {
+                        const nextAvg = e.target.value;
+                        setRopModalAvgDaily(nextAvg);
+                        if (!ropModalCustomOverride) {
+                          const recalc = calculateReorderPoint(
+                            Math.max(0.5, Number(nextAvg) || 5),
+                            Math.max(1, Number(ropModalLeadDays) || 1),
+                            Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25)
+                          );
+                          setRopModalValue(String(recalc));
+                        }
+                      }}
+                      className="w-full rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] px-3 py-2 font-mono tabular-nums text-xs font-semibold text-[#1E1B18]"
+                    />
+                  </div>
+                </div>
+
+                {/* Procurement Type Radio Selection */}
+                <div data-testid="rop-modal-procurement-type">
+                  <span className="block font-semibold text-[#1E1B18] mb-2">
+                    Procurement Type
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      {
+                        value: "Automatic Purchase Order to Supplier",
+                        testId: "procurement-type-auto",
+                        title: "Automatic Purchase Order to Supplier",
+                        desc: "Auto-dispatches PO directly to the selected supplier when stock hits ROP."
+                      },
+                      {
+                        value: "Draft PO",
+                        testId: "procurement-type-draft",
+                        title: "Draft PO",
+                        desc: "Creates a Draft PO for admin review and approval before sending."
+                      }
+                    ].map((opt) => {
+                      const selected = ropModalProcurementType === opt.value;
+                      return (
+                        <label
+                          key={opt.value}
+                          data-testid={opt.testId}
+                          className={`flex items-start gap-2.5 rounded-xl border p-3.5 cursor-pointer transition-colors ${
+                            selected
+                              ? "border-[#1E1B18] bg-[#FAF6EC]"
+                              : "border-[#E7E0D5] bg-white hover:border-[#D8CFC2]"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="procurementType"
+                            value={opt.value}
+                            checked={selected}
+                            onChange={() => {
+                              setRopModalProcurementType(opt.value);
+                              setRopModalError("");
+                            }}
+                            className="mt-0.5 h-4 w-4 accent-[#1E1B18]"
+                          />
+                          <div>
+                            <span className="block font-semibold text-[#1E1B18] leading-snug">
+                              {opt.title}
+                            </span>
+                            <span className="block text-[11px] text-[#786F63] mt-1 leading-relaxed">
+                              {opt.desc}
+                            </span>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Conditional Supplier Name Searchable Dropdown */}
+                {ropModalProcurementType === "Automatic Purchase Order to Supplier" ? (
+                  <div
+                    data-testid="rop-modal-supplier-wrapper"
+                    className="rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] p-4 space-y-2"
+                  >
+                    <label className="block font-semibold text-[#1E1B18]">
+                      Supplier Name <span className="text-[#B91C1C]">*</span>
+                    </label>
+                    <SearchableSelect
+                      data-testid="rop-modal-supplier-select"
+                      value={ropModalSupplierId}
+                      onChange={(e) => {
+                        setRopModalSupplierId(e.target.value);
+                        setRopModalError("");
+                      }}
+                      placeholder="Search saved suppliers..."
+                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 text-sm font-medium text-[#1E1B18]"
+                    >
+                      <option value="">Select a saved supplier...</option>
+                      {suppliers.map((sup) => (
+                        <option key={sup.id} value={sup.id}>
+                          {sup.name} · {sup.category || "General"} ({sup.leadTime || "Standard"})
+                        </option>
+                      ))}
+                    </SearchableSelect>
+                    <p className="text-[11px] text-[#786F63]">
+                      Showing all {suppliers.length} saved suppliers from your database.
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="rop-modal-draft-notice"
+                    className="rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] px-4 py-3 text-xs text-[#574E42]"
+                  >
+                    <span className="font-semibold text-[#1E1B18]">Admin Draft Approval:</span>{" "}
+                    Triggered replenishment requests will be saved as Draft POs for manual supplier selection and approval.
+                  </div>
+                )}
+
+                {ropModalError && (
+                  <p className="text-xs font-semibold text-[#B91C1C]">{ropModalError}</p>
+                )}
+
+                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#EFE9DF]">
+                  <button
+                    type="button"
+                    onClick={() => setRopModalOpen(false)}
+                    className="rounded-xl border border-[#D8CFC2] bg-white px-4 py-2 text-xs font-semibold text-[#574E42] hover:bg-[#FAF8F4] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="rop-modal-save-btn"
+                    className="rounded-xl bg-[#1E1B18] px-5 py-2 text-xs font-semibold text-[#FDE047] hover:bg-[#332E29] cursor-pointer"
+                  >
+                    Save Reorder Rule
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* UoM Conversion Rules + Live Calculator */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -247,7 +712,7 @@ function InventoryExtendedModule({
               }}
               className="p-4 border-b border-[#EFE9DF] bg-[#FAF8F4]/50 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end text-xs"
             >
-              <select
+              <SearchableSelect
                 value={uomInvId}
                 onChange={(e) => setUomInvId(e.target.value)}
                 className="col-span-2 rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
@@ -257,7 +722,7 @@ function InventoryExtendedModule({
                     {i.name}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
               <input
                 type="text"
                 value={purchaseUnit}
@@ -305,7 +770,7 @@ function InventoryExtendedModule({
                     <button
                       type="button"
                       onClick={() => onDeleteUomRule(rule.id)}
-                      className="text-[#8C8275] hover:text-red-600 cursor-pointer"
+                      className="text-[#8C8275] hover:text-[#B91C1C] cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -318,7 +783,7 @@ function InventoryExtendedModule({
           {/* Interactive UoM Converter */}
           <section className="lg:col-span-4 rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-3 h-fit">
             <h3 className="font-display text-sm font-bold text-[#1E1B18]">Live UoM Converter</h3>
-            <select
+            <SearchableSelect
               value={activeConvRule?.id || ""}
               onChange={(e) => setConvRuleId(e.target.value)}
               className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 text-xs font-semibold"
@@ -328,7 +793,7 @@ function InventoryExtendedModule({
                   {invById.get(r.inventoryItemId)?.name || r.inventoryItemId}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
             <div className="grid grid-cols-3 gap-2 text-xs">
               <input
                 type="number"
@@ -336,7 +801,7 @@ function InventoryExtendedModule({
                 onChange={(e) => setConvQty(e.target.value)}
                 className="rounded-xl border border-[#D8CFC2] px-2.5 py-2 font-mono font-bold"
               />
-              <select
+              <SearchableSelect
                 value={convFrom}
                 onChange={(e) => setConvFrom(e.target.value)}
                 className="rounded-xl border border-[#D8CFC2] bg-white px-2 py-2"
@@ -344,8 +809,8 @@ function InventoryExtendedModule({
                 <option value="purchase">{activeConvRule?.purchaseUnit || "Buy"}</option>
                 <option value="storage">{activeConvRule?.storageUnit || "Store"}</option>
                 <option value="recipe">{activeConvRule?.recipeUnit || "Recipe"}</option>
-              </select>
-              <select
+              </SearchableSelect>
+              <SearchableSelect
                 value={convTo}
                 onChange={(e) => setConvTo(e.target.value)}
                 className="rounded-xl border border-[#D8CFC2] bg-white px-2 py-2"
@@ -353,10 +818,10 @@ function InventoryExtendedModule({
                 <option value="recipe">{activeConvRule?.recipeUnit || "Recipe"}</option>
                 <option value="storage">{activeConvRule?.storageUnit || "Store"}</option>
                 <option value="purchase">{activeConvRule?.purchaseUnit || "Buy"}</option>
-              </select>
+              </SearchableSelect>
             </div>
             <div className="rounded-xl bg-[#FEF9C3]/75 border border-[#F59E0B]/40 p-3 flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#92400E] flex items-center gap-1">
+              <span className="text-xs font-semibold text-[#B45309] flex items-center gap-1">
                 Converted <ArrowRight className="h-3.5 w-3.5" />
               </span>
               <span className="font-mono text-base font-extrabold text-[#1E1B18]">
@@ -441,9 +906,9 @@ function InventoryExtendedModule({
 
     const statusBadgeClass = (st) => {
       if (st === "Depleted") return "bg-slate-100 text-slate-700 border border-slate-300";
-      if (st === "Expired" || st === "Quarantined") return "bg-red-100 text-red-700 border border-red-200";
-      if (st === "Expiring Soon") return "bg-amber-100 text-amber-800 border border-amber-200";
-      return "bg-emerald-100 text-emerald-800 border border-emerald-200";
+      if (st === "Expired" || st === "Quarantined") return "bg-red-50 text-[#B91C1C] border border-red-200";
+      if (st === "Expiring Soon") return "bg-[#FEF9C3] text-[#B45309] border border-[#F59E0B]/40";
+      return "bg-[#DCFCE7] text-[#15803D] border border-emerald-200";
     };
 
     return (
@@ -533,7 +998,7 @@ function InventoryExtendedModule({
                     setOverrideBatchId(consumeMaterialBatches[0].id);
                   }
                 }}
-                className="accent-[#D99116]"
+                className="accent-[#1E1B18]"
               />
               Authorized Override
             </label>
@@ -543,7 +1008,7 @@ function InventoryExtendedModule({
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end text-xs">
               <div className="sm:col-span-2">
                 <label className="block font-bold text-[#574E42] mb-1">Material / Product</label>
-                <select
+                <SearchableSelect
                   data-testid="consume-material-select"
                   value={consumeInvId}
                   onChange={(e) => {
@@ -557,7 +1022,7 @@ function InventoryExtendedModule({
                       {i.name} — Total: {i.currentStock} {i.unit}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">
@@ -587,8 +1052,8 @@ function InventoryExtendedModule({
             {overrideEnabled && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-[#FEF9C3]/55 border border-[#F59E0B]/40 p-3 text-xs">
                 <div>
-                  <label className="block font-bold text-[#92400E] mb-1">Target Batch Override</label>
-                  <select
+                  <label className="block font-bold text-[#B45309] mb-1">Target Batch Override</label>
+                  <SearchableSelect
                     value={overrideBatchId}
                     onChange={(e) => setOverrideBatchId(e.target.value)}
                     className="w-full rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1.5"
@@ -599,11 +1064,11 @@ function InventoryExtendedModule({
                         {b.batchNumber} ({b.remainingQuantity} {b.unit} · Exp {b.expiryDate} · {b.computedStatus})
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
                 <div>
-                  <label className="block font-bold text-[#92400E] mb-1">
-                    Override Reason <span className="text-red-600">*</span>
+                  <label className="block font-bold text-[#B45309] mb-1">
+                    Override Reason <span className="text-[#B91C1C]">*</span>
                   </label>
                   <input
                     type="text"
@@ -614,7 +1079,7 @@ function InventoryExtendedModule({
                   />
                 </div>
                 <div className="flex items-end pb-1">
-                  <label className="inline-flex items-center gap-2 text-[11px] font-bold text-red-800 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#B91C1C] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={allowExpiredException}
@@ -634,8 +1099,8 @@ function InventoryExtendedModule({
               data-testid="batch-consume-feedback"
               className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start justify-between gap-2 ${
                 consumeFeedback.tone === "error"
-                  ? "bg-red-50 border-red-200 text-red-800"
-                  : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                  ? "bg-red-50 border-red-200 text-[#B91C1C]"
+                  : "bg-[#DCFCE7] border-emerald-200 text-[#15803D]"
               }`}
             >
               <div>
@@ -673,7 +1138,7 @@ function InventoryExtendedModule({
             >
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">Receive New Batch For</label>
-                <select
+                <SearchableSelect
                   value={batchInvId}
                   onChange={(e) => setBatchInvId(e.target.value)}
                   className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-2.5 py-2"
@@ -683,7 +1148,7 @@ function InventoryExtendedModule({
                       {i.name} ({i.unit})
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">Batch Qty</label>
@@ -697,7 +1162,7 @@ function InventoryExtendedModule({
               </div>
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">Location</label>
-                <select
+                <SearchableSelect
                   value={batchLoc}
                   onChange={(e) => setBatchLoc(e.target.value)}
                   className="w-full rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2"
@@ -705,7 +1170,7 @@ function InventoryExtendedModule({
                   <option value="Cold Storage">Cold Storage</option>
                   <option value="Dry Store">Dry Store</option>
                   <option value="Kitchen Line">Kitchen Line</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label className="block font-bold text-[#574E42] mb-1">Expiry Date</label>
@@ -866,14 +1331,14 @@ function InventoryExtendedModule({
                         <p className="font-bold text-[#1E1B18]">{log.materialName}</p>
                         <p className="font-mono text-[11px] text-[#7A6F5D]">{log.batchNumber}</p>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-red-700 tabular-nums">
+                      <td className="px-4 py-3 text-right font-mono font-bold text-[#B91C1C] tabular-nums">
                         -{log.quantityDeducted} {log.unit}
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
                         {log.remainingAfter} {log.unit}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] font-bold text-[#92400E]">
+                        <span className="rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] font-bold text-[#B45309]">
                           {log.mode}
                         </span>
                         {log.overrideReason && (
@@ -937,7 +1402,7 @@ function InventoryExtendedModule({
                         <p className="font-semibold text-[#1E1B18]">{n.supplierName}</p>
                         <p className="font-mono text-[10px] text-[#7A6F5D]">{n.supplierPhone}</p>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-red-700">
+                      <td className="px-4 py-3 text-right font-mono font-bold text-[#B91C1C]">
                         {n.remainingQuantity}
                       </td>
                       <td className="px-4 py-3">
@@ -946,7 +1411,7 @@ function InventoryExtendedModule({
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="inline-block rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                        <span className="inline-block rounded-lg bg-[#FEF9C3] border border-[#F59E0B]/40 px-2 py-0.5 text-[11px] font-semibold text-[#B45309]">
                           {n.deliveryStatus}
                         </span>
                       </td>
@@ -1045,8 +1510,8 @@ function InventoryExtendedModule({
             </p>
           </div>
           <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-2.5 text-right">
-            <p className="text-[11px] font-bold text-red-700">Total Wastage Expense</p>
-            <p className="font-mono text-lg font-extrabold text-red-800">{formatPKR(totalWastageValue)}</p>
+            <p className="text-[11px] font-bold text-[#B91C1C]">Total Wastage Expense</p>
+            <p className="font-mono text-lg font-extrabold text-[#B91C1C]">{formatPKR(totalWastageValue)}</p>
           </div>
         </div>
 
@@ -1062,7 +1527,7 @@ function InventoryExtendedModule({
         >
           <div>
             <label className="block font-bold text-[#574E42] mb-1">Raw Material</label>
-            <select
+            <SearchableSelect
               value={wasteInvId}
               onChange={(e) => setWasteInvId(e.target.value)}
               className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2"
@@ -1072,7 +1537,7 @@ function InventoryExtendedModule({
                   {i.name} ({formatStockQuantity(i.currentStock, i.unit)})
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
           <div>
             <label className="block font-bold text-[#574E42] mb-1">Quantity Lost</label>
@@ -1087,7 +1552,7 @@ function InventoryExtendedModule({
           </div>
           <div>
             <label className="block font-bold text-[#574E42] mb-1">Standardized Reason Code</label>
-            <select
+            <SearchableSelect
               value={wasteReason}
               onChange={(e) => setWasteReason(e.target.value)}
               className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2"
@@ -1097,11 +1562,11 @@ function InventoryExtendedModule({
                   {r}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
           <button
             type="submit"
-            className="rounded-xl bg-red-600 py-2.5 text-xs font-bold text-white hover:bg-red-700 cursor-pointer"
+            className="rounded-xl bg-red-600 py-2.5 text-xs font-bold text-white hover:bg-red-600 cursor-pointer"
           >
             Log Wastage &amp; Deduct Stock
           </button>
@@ -1127,11 +1592,11 @@ function InventoryExtendedModule({
                     <tr key={w.id}>
                       <td className="px-4 py-3 font-bold text-[#1E1B18]">{w.inventoryItemName}</td>
                       <td className="px-4 py-3">
-                        <span className="rounded-lg bg-red-50 border border-red-200 px-2 py-0.5 font-semibold text-red-700">
+                        <span className="rounded-lg bg-red-50 border border-red-200 px-2 py-0.5 font-semibold text-[#B91C1C]">
                           {w.reason}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-red-700">
+                      <td className="px-4 py-3 text-right font-mono font-bold text-[#B91C1C]">
                         -{formatStockQuantity(w.quantityLost, w.unit)}
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-bold">
@@ -1187,7 +1652,7 @@ function InventoryExtendedModule({
           </p>
         </div>
         <div className="flex items-center gap-2.5">
-          <select
+          <SearchableSelect
             value={stLocation}
             onChange={(e) => setStLocation(e.target.value)}
             className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-bold"
@@ -1196,7 +1661,7 @@ function InventoryExtendedModule({
             <option value="Dry Store">Dry Store</option>
             <option value="Cold Storage">Cold Storage</option>
             <option value="Kitchen Line">Kitchen Line</option>
-          </select>
+          </SearchableSelect>
           <button
             type="button"
             disabled={varianceResult.changedCount === 0}
@@ -1246,9 +1711,9 @@ function InventoryExtendedModule({
                   <td
                     className={`px-4 py-3 text-right font-mono font-bold ${
                       line.varianceQty < 0
-                        ? "text-red-600"
+                        ? "text-[#B91C1C]"
                         : line.varianceQty > 0
-                        ? "text-emerald-700"
+                        ? "text-[#15803D]"
                         : "text-[#786F63]"
                     }`}
                   >
@@ -1257,9 +1722,9 @@ function InventoryExtendedModule({
                   <td
                     className={`px-4 py-3 text-right font-mono font-bold ${
                       line.varianceValuePkr < 0
-                        ? "text-red-600"
+                        ? "text-[#B91C1C]"
                         : line.varianceValuePkr > 0
-                        ? "text-emerald-700"
+                        ? "text-[#15803D]"
                         : "text-[#786F63]"
                     }`}
                   >
@@ -1275,7 +1740,7 @@ function InventoryExtendedModule({
           <span>Net Physical Stock Variance Value</span>
           <span
             className={`font-mono text-sm ${
-              varianceResult.totalVarianceValuePkr < 0 ? "text-red-700" : "text-emerald-700"
+              varianceResult.totalVarianceValuePkr < 0 ? "text-[#B91C1C]" : "text-[#15803D]"
             }`}
           >
             {varianceResult.totalVarianceValuePkr > 0 ? "+" : ""}

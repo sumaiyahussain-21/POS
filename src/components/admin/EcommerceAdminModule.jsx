@@ -13,6 +13,7 @@ import {
   ExternalLink
 } from "lucide-react";
 import { formatPKR } from "../../utils/storeLogic";
+import { SearchableSelect } from "../ui/SearchableSelect";
 
 function EcommerceAdminModule({
   screen, // 'web-tracker-admin' | 'web-menu-setup' | 'delivery-zones' | 'loyalty-promos'
@@ -91,7 +92,7 @@ function EcommerceAdminModule({
             <div
               key={order.id}
               className={`rounded-2xl bg-white border p-4 space-y-3 ${
-                isCancelled ? "border-red-300 bg-red-50/30" : "border-[#E7E0D5]"
+                isCancelled ? "border-red-200 bg-red-50/30" : "border-[#E7E0D5]"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -99,7 +100,7 @@ function EcommerceAdminModule({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-sm font-bold text-[#1E1B18]">#{order.orderNumber}</span>
                     {order.tokenNumber && (
-                      <span className="rounded bg-[#FEF9C3] px-2 py-0.5 font-mono text-[11px] font-bold text-[#92400E]">
+                      <span className="rounded bg-[#FEF9C3] px-2 py-0.5 font-mono text-[11px] font-bold text-[#B45309]">
                         {order.tokenNumber}
                       </span>
                     )}
@@ -121,7 +122,7 @@ function EcommerceAdminModule({
                 </div>
                 <span
                   className={`font-mono text-sm font-bold ${
-                    isCancelled ? "line-through text-red-600" : "text-[#B45309]"
+                    isCancelled ? "line-through text-[#B91C1C]" : "text-[#B45309]"
                   }`}
                 >
                   {formatPKR(order.totalPkr)}
@@ -140,7 +141,7 @@ function EcommerceAdminModule({
               </div>
 
               {isCancelled ? (
-                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800">
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-[#B91C1C]">
                   <strong>Cancelled by {order.cancelledBy || "Customer"}</strong>
                   {order.cancelReason ? ` · Reason: ${order.cancelReason}` : ""}
                 </div>
@@ -155,7 +156,7 @@ function EcommerceAdminModule({
                         order.status === st
                           ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]"
                           : st === "Cancelled"
-                          ? "bg-red-50 text-red-700 border-red-200 hover:bg-red-100"
+                          ? "bg-red-50 text-[#B91C1C] border-red-200 hover:bg-red-50"
                           : "bg-white text-[#574E42] border-[#E7E0D5] hover:border-[#1E1B18]"
                       }`}
                     >
@@ -246,7 +247,7 @@ function EcommerceAdminModule({
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold border cursor-pointer ${
                       hidden
                         ? "bg-[#EFE9DF] border-[#D8CFC2] text-[#6B6359]"
-                        : "bg-emerald-50 border-emerald-300 text-emerald-800"
+                        : "bg-[#DCFCE7] border-emerald-200 text-[#15803D]"
                     }`}
                   >
                     {hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -271,7 +272,7 @@ function EcommerceAdminModule({
               className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 text-xs"
             />
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <SearchableSelect
                 value={modGroup}
                 onChange={(e) => setModGroup(e.target.value)}
                 className="rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 text-xs"
@@ -279,7 +280,7 @@ function EcommerceAdminModule({
                 <option value="Extra Toppings">Extra Toppings</option>
                 <option value="Side Upgrades">Side Upgrades</option>
                 <option value="Sauces & Dips">Sauces &amp; Dips</option>
-              </select>
+              </SearchableSelect>
               <input
                 type="number"
                 min={0}
@@ -290,7 +291,7 @@ function EcommerceAdminModule({
               />
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <select
+              <SearchableSelect
                 value={modInvId}
                 onChange={(e) => setModInvId(e.target.value)}
                 className="col-span-2 rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 text-xs"
@@ -301,7 +302,7 @@ function EcommerceAdminModule({
                     Deduct: {i.name} ({i.unit})
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
               <input
                 type="number"
                 step="0.05"
@@ -335,7 +336,7 @@ function EcommerceAdminModule({
                     type="button"
                     onClick={() => onToggleModifier(m.id)}
                     className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
-                      m.active !== false ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"
+                      m.active !== false ? "bg-[#DCFCE7] text-[#15803D]" : "bg-gray-100 text-gray-600"
                     }`}
                   >
                     {m.active !== false ? "Active" : "Paused"}
@@ -343,7 +344,7 @@ function EcommerceAdminModule({
                   <button
                     type="button"
                     onClick={() => onDeleteModifier(m.id)}
-                    className="h-7 w-7 rounded-lg text-[#786F63] hover:bg-red-50 hover:text-red-600 flex items-center justify-center cursor-pointer"
+                    className="h-7 w-7 rounded-lg text-[#786F63] hover:bg-red-50 hover:text-[#B91C1C] flex items-center justify-center cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -433,7 +434,7 @@ function EcommerceAdminModule({
                     type="button"
                     onClick={() => onToggleDeliveryZone(z.id)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
-                      z.active !== false ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"
+                      z.active !== false ? "bg-[#DCFCE7] text-[#15803D]" : "bg-gray-100 text-gray-600"
                     }`}
                   >
                     {z.active !== false ? "Active" : "Paused"}
@@ -441,7 +442,7 @@ function EcommerceAdminModule({
                   <button
                     type="button"
                     onClick={() => onDeleteDeliveryZone(z.id)}
-                    className="h-7 w-7 rounded-lg text-[#786F63] hover:bg-red-50 hover:text-red-600 flex items-center justify-center cursor-pointer"
+                    className="h-7 w-7 rounded-lg text-[#786F63] hover:bg-red-50 hover:text-[#B91C1C] flex items-center justify-center cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -506,7 +507,7 @@ function EcommerceAdminModule({
                   type="button"
                   onClick={() => onTogglePickupSlot(s.id)}
                   className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
-                    s.active !== false ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"
+                    s.active !== false ? "bg-[#DCFCE7] text-[#15803D]" : "bg-gray-100 text-gray-600"
                   }`}
                 >
                   {s.active !== false ? "Open" : "Closed"}
@@ -563,14 +564,14 @@ function EcommerceAdminModule({
                 placeholder="CODE (e.g. BURGER20)"
                 className="rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] px-3 py-2 text-xs font-mono font-bold uppercase"
               />
-              <select
+              <SearchableSelect
                 value={promoType}
                 onChange={(e) => setPromoType(e.target.value)}
                 className="rounded-xl border border-[#D8CFC2] bg-white px-2.5 py-2 text-xs"
               >
                 <option value="Percent">Percent (%)</option>
                 <option value="Fixed">Fixed (PKR)</option>
-              </select>
+              </SearchableSelect>
               <input
                 type="number"
                 min={1}
@@ -626,7 +627,7 @@ function EcommerceAdminModule({
                     type="button"
                     onClick={() => onTogglePromoCode(p.id)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
-                      p.active !== false ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"
+                      p.active !== false ? "bg-[#DCFCE7] text-[#15803D]" : "bg-gray-100 text-gray-600"
                     }`}
                   >
                     {p.active !== false ? "Active" : "Disabled"}
@@ -634,7 +635,7 @@ function EcommerceAdminModule({
                   <button
                     type="button"
                     onClick={() => onDeletePromoCode(p.id)}
-                    className="h-7 w-7 rounded-lg text-[#786F63] hover:bg-red-50 hover:text-red-600 flex items-center justify-center cursor-pointer"
+                    className="h-7 w-7 rounded-lg text-[#786F63] hover:bg-red-50 hover:text-[#B91C1C] flex items-center justify-center cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -656,7 +657,7 @@ function EcommerceAdminModule({
                 type="button"
                 onClick={() => onUpdateLoyaltySettings({ ...loyalty, enabled: !loyalty.enabled })}
                 className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
-                  loyalty.enabled ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"
+                  loyalty.enabled ? "bg-[#DCFCE7] text-[#15803D]" : "bg-gray-100 text-gray-600"
                 }`}
               >
                 {loyalty.enabled ? "Enabled" : "Paused"}
@@ -720,7 +721,7 @@ function EcommerceAdminModule({
                   <div>
                     <p className="font-bold text-[#1E1B18]">
                       {c.name}{" "}
-                      <span className="rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] text-[#92400E]">
+                      <span className="rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] text-[#B45309]">
                         {c.tier}
                       </span>
                     </p>

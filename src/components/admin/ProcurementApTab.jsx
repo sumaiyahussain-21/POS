@@ -23,6 +23,7 @@ import {
   getSmartPriceStep
 } from "../../utils/erpLogic";
 import { formatPKR, formatStockQuantity } from "../../utils/storeLogic";
+import { SearchableSelect } from "../ui/SearchableSelect";
 function ProcurementApTab({
   inventory,
   suppliers,
@@ -173,7 +174,7 @@ function ProcurementApTab({
             Open POs: <strong className="font-mono text-[#1E1B18]">{openPoCount}</strong>
           </span>
           <span
-    className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${exceptionsCount > 0 ? "bg-[#FEF2F2] border-red-200 text-red-700" : "bg-[#ECFDF5] border-[#25D366]/40 text-[#15803D]"}`}
+    className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${exceptionsCount > 0 ? "bg-red-50 border-red-200 text-[#B91C1C]" : "bg-[#DCFCE7] border-[#25D366]/40 text-[#15803D]"}`}
   >
             3-Way Exceptions: <span className="font-mono">{exceptionsCount}</span>
           </span>
@@ -276,11 +277,11 @@ function ProcurementApTab({
                           {formatStockQuantity(item.currentStock, item.unit)}
                         </td>
                         <td
-      className={`py-3.5 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap ${belowRop ? "text-red-700" : "text-[#15803D]"}`}
+      className={`py-3.5 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap ${belowRop ? "text-[#B91C1C]" : "text-[#15803D]"}`}
     >
                           {pos.available} {item.unit}
                         </td>
-                        <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[#2563EB] font-semibold whitespace-nowrap">
+                        <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[#1E1B18] font-semibold whitespace-nowrap">
                           +{incoming} {item.unit}
                         </td>
                         <td className="py-3.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
@@ -299,7 +300,7 @@ function ProcurementApTab({
       )}
       aria-label={`Decrease price for ${item.name} by ${rateStep} PKR`}
       title={`Reduce rate by PKR ${rateStep}`}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:border-red-200 hover:text-red-700 transition-colors cursor-pointer"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:border-red-200 hover:text-[#B91C1C] transition-colors cursor-pointer"
     >
                               <Minus className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -317,7 +318,7 @@ function ProcurementApTab({
       )}
       aria-label={`Increase price for ${item.name} by ${rateStep} PKR`}
       title={`Increase rate by PKR ${rateStep}`}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#ECFDF5] hover:border-[#25D366]/50 hover:text-[#15803D] transition-colors cursor-pointer"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#DCFCE7] hover:border-[#25D366]/50 hover:text-[#15803D] transition-colors cursor-pointer"
     >
                               <Plus className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -343,7 +344,7 @@ function ProcurementApTab({
       onClick={() => onDeleteInventoryItem(item.id)}
       aria-label={`Delete material ${item.name}`}
       title={`Delete ${item.name}`}
-      className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/70 p-1.5 text-red-600 hover:bg-red-100 hover:text-red-800 transition-colors cursor-pointer"
+      className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/70 p-1.5 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C] transition-colors cursor-pointer"
     >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -388,7 +389,7 @@ function ProcurementApTab({
                                 {pr.prNumber}
                               </span>
                               <span
-      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${pr.priority === "Critical" ? "bg-red-100 text-red-700" : pr.priority === "Urgent" ? "bg-[#FEF9C3] text-[#92400E]" : "bg-[#EFE9DF] text-[#574E42]"}`}
+      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${pr.priority === "Critical" ? "bg-red-50 text-[#B91C1C]" : pr.priority === "Urgent" ? "bg-[#FEF9C3] text-[#B45309]" : "bg-[#EFE9DF] text-[#574E42]"}`}
     >
                                 {pr.priority}
                               </span>
@@ -396,7 +397,7 @@ function ProcurementApTab({
                                 Source: {pr.source}
                               </span>
                               <span
-      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${pr.status === "Converted to PO" ? "bg-[#DCFCE7] text-[#15803D]" : pr.status === "Approved" ? "bg-blue-100 text-blue-800" : "bg-[#FEF3C7] text-[#92400E]"}`}
+      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${pr.status === "Converted to PO" ? "bg-[#DCFCE7] text-[#15803D]" : pr.status === "Approved" ? "bg-[#FAF8F4] text-[#574E42]" : "bg-[#FEF9C3] text-[#B45309]"}`}
     >
                                 {pr.status}
                               </span>
@@ -454,7 +455,7 @@ function ProcurementApTab({
       onClick={() => onDeletePr(pr.id)}
       aria-label={`Delete requisition ${pr.prNumber}`}
       title={`Delete ${pr.prNumber}`}
-      className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50/80 p-2 text-red-600 hover:bg-red-100 hover:text-red-800 transition-colors cursor-pointer"
+      className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50/80 p-2 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C] transition-colors cursor-pointer"
     >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -518,7 +519,7 @@ function ProcurementApTab({
         quantity: adjustNumericValue(pr.quantity, -1, 1)
       })}
       aria-label={`Decrease quantity for ${pr.prNumber}`}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#DDD5C7] bg-white text-[#1E1B18] hover:bg-red-50 hover:border-red-200 hover:text-red-700 cursor-pointer"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#DDD5C7] bg-white text-[#1E1B18] hover:bg-red-50 hover:border-red-200 hover:text-[#B91C1C] cursor-pointer"
     >
                                   <Minus className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -531,7 +532,7 @@ function ProcurementApTab({
         quantity: adjustNumericValue(pr.quantity, 1, 1)
       })}
       aria-label={`Increase quantity for ${pr.prNumber}`}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#DDD5C7] bg-white text-[#1E1B18] hover:bg-[#ECFDF5] hover:border-[#25D366]/50 hover:text-[#15803D] cursor-pointer"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#DDD5C7] bg-white text-[#1E1B18] hover:bg-[#DCFCE7] hover:border-[#25D366]/50 hover:text-[#15803D] cursor-pointer"
     >
                                   <Plus className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -551,7 +552,7 @@ function ProcurementApTab({
         )
       })}
       aria-label={`Lower price for ${pr.prNumber} by ${priceStep} PKR`}
-      className="inline-flex items-center gap-0.5 h-6 px-2 rounded-md border border-red-200 bg-red-50/70 text-[11px] font-bold text-red-700 hover:bg-red-100 cursor-pointer"
+      className="inline-flex items-center gap-0.5 h-6 px-2 rounded-md border border-red-200 bg-red-50/70 text-[11px] font-bold text-[#B91C1C] hover:bg-red-50 cursor-pointer"
     >
                                   <Minus className="h-3 w-3" aria-hidden="true" />
                                   <span>{priceStep}</span>
@@ -569,7 +570,7 @@ function ProcurementApTab({
         )
       })}
       aria-label={`Increase price for ${pr.prNumber} by ${priceStep} PKR`}
-      className="inline-flex items-center gap-0.5 h-6 px-2 rounded-md border border-[#25D366]/40 bg-[#ECFDF5] text-[11px] font-bold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
+      className="inline-flex items-center gap-0.5 h-6 px-2 rounded-md border border-[#25D366]/40 bg-[#DCFCE7] text-[11px] font-bold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
     >
                                   <Plus className="h-3 w-3" aria-hidden="true" />
                                   <span>{priceStep}</span>
@@ -600,7 +601,7 @@ function ProcurementApTab({
                 <label htmlFor="pr-mat" className="block text-xs font-semibold text-[#574E42] mb-1">
                   Raw Material
                 </label>
-                <select
+                <SearchableSelect
     id="pr-mat"
     value={prItemId}
     onChange={(e) => {
@@ -617,7 +618,7 @@ function ProcurementApTab({
                   {inventory.map((i) => <option key={i.id} value={i.id}>
                       {i.name} ({i.currentStock} {i.unit})
                     </option>)}
-                </select>
+                </SearchableSelect>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -630,7 +631,7 @@ function ProcurementApTab({
     type="button"
     onClick={() => setPrQty(String(adjustNumericValue(Number(prQty) || 1, -1, 1)))}
     aria-label="Decrease manual PR quantity"
-    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DDD5C7] bg-[#FAF8F4] text-[#1E1B18] hover:bg-red-50 hover:text-red-700 cursor-pointer"
+    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DDD5C7] bg-[#FAF8F4] text-[#1E1B18] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
   >
                       <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -646,7 +647,7 @@ function ProcurementApTab({
     type="button"
     onClick={() => setPrQty(String(adjustNumericValue(Number(prQty) || 1, 1, 1)))}
     aria-label="Increase manual PR quantity"
-    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DDD5C7] bg-[#FAF8F4] text-[#1E1B18] hover:bg-[#ECFDF5] hover:text-[#15803D] cursor-pointer"
+    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DDD5C7] bg-[#FAF8F4] text-[#1E1B18] hover:bg-[#DCFCE7] hover:text-[#15803D] cursor-pointer"
   >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -657,7 +658,7 @@ function ProcurementApTab({
                   <label htmlFor="pr-prio" className="block text-xs font-semibold text-[#574E42] mb-1">
                     Priority
                   </label>
-                  <select
+                  <SearchableSelect
     id="pr-prio"
     value={prPriority}
     onChange={(e) => setPrPriority(e.target.value)}
@@ -666,7 +667,7 @@ function ProcurementApTab({
                     <option value="Normal">Normal</option>
                     <option value="Urgent">Urgent</option>
                     <option value="Critical">Critical</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
               </div>
 
@@ -683,7 +684,7 @@ function ProcurementApTab({
       setPrUnitPrice(String(adjustNumericValue(curr, -step, 1)));
     }}
     aria-label="Decrease manual PR unit price"
-    className="inline-flex h-9 px-2.5 shrink-0 items-center justify-center gap-0.5 rounded-lg border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100 cursor-pointer"
+    className="inline-flex h-9 px-2.5 shrink-0 items-center justify-center gap-0.5 rounded-lg border border-red-200 bg-red-50 text-xs font-bold text-[#B91C1C] hover:bg-red-50 cursor-pointer"
   >
                     <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{getSmartPriceStep(Number(prUnitPrice) || 50)}</span>
@@ -704,7 +705,7 @@ function ProcurementApTab({
       setPrUnitPrice(String(adjustNumericValue(curr, step, 1)));
     }}
     aria-label="Increase manual PR unit price"
-    className="inline-flex h-9 px-2.5 shrink-0 items-center justify-center gap-0.5 rounded-lg border border-[#25D366]/40 bg-[#ECFDF5] text-xs font-bold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
+    className="inline-flex h-9 px-2.5 shrink-0 items-center justify-center gap-0.5 rounded-lg border border-[#25D366]/40 bg-[#DCFCE7] text-xs font-bold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{getSmartPriceStep(Number(prUnitPrice) || 50)}</span>
@@ -797,7 +798,7 @@ function ProcurementApTab({
       setReceiveUnitCost(String(adjustNumericValue(curr, -step, 1)));
     }}
     aria-label="Decrease GRN unit cost"
-    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
+    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-[#B91C1C] hover:bg-red-50 cursor-pointer"
   >
                       <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -816,7 +817,7 @@ function ProcurementApTab({
       setReceiveUnitCost(String(adjustNumericValue(curr, step, 1)));
     }}
     aria-label="Increase GRN unit cost"
-    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-[#25D366]/40 bg-[#ECFDF5] text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
+    className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-[#25D366]/40 bg-[#DCFCE7] text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
   >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -881,7 +882,7 @@ function ProcurementApTab({
         unitPricePkr: adjustNumericValue(po.unitPricePkr, -step, 1)
       })}
       aria-label={`Lower unit price for ${po.poNumber}`}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:text-red-700 cursor-pointer"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
     >
                               <Minus className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -894,7 +895,7 @@ function ProcurementApTab({
         unitPricePkr: adjustNumericValue(po.unitPricePkr, step, 1)
       })}
       aria-label={`Increase unit price for ${po.poNumber}`}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#ECFDF5] hover:text-[#15803D] cursor-pointer"
+      className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white border border-[#E7E0D5] text-[#1E1B18] hover:bg-[#DCFCE7] hover:text-[#15803D] cursor-pointer"
     >
                               <Plus className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -905,7 +906,7 @@ function ProcurementApTab({
                         </td>
                         <td className="py-3.5 px-3 whitespace-nowrap">
                           <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${po.status === "Fully Received" ? "bg-[#DCFCE7] text-[#15803D]" : po.status === "Partially Received" ? "bg-[#FEF9C3] text-[#92400E]" : "bg-blue-100 text-blue-800"}`}
+      className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${po.status === "Fully Received" ? "bg-[#DCFCE7] text-[#15803D]" : po.status === "Partially Received" ? "bg-[#FEF9C3] text-[#B45309]" : "bg-[#FAF8F4] text-[#574E42]"}`}
     >
                             {po.status}
                           </span>
@@ -924,7 +925,7 @@ function ProcurementApTab({
       type="button"
       onClick={() => onDeletePo(po.id)}
       aria-label={`Delete purchase order ${po.poNumber}`}
-      className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-1.5 text-red-600 hover:bg-red-100 hover:text-red-800 cursor-pointer"
+      className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-1.5 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
     >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -970,7 +971,7 @@ function ProcurementApTab({
 
                       <div className="flex items-center gap-2">
                         <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${inv.matchStatus === "Matched" ? "bg-[#DCFCE7] text-[#15803D]" : "bg-red-100 text-red-700"}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${inv.matchStatus === "Matched" ? "bg-[#DCFCE7] text-[#15803D]" : "bg-red-50 text-[#B91C1C]"}`}
     >
                           {inv.matchStatus === "Exception" ? <ShieldAlert className="h-3 w-3" aria-hidden="true" /> : <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
                           <span>{inv.matchStatus}</span>
@@ -982,7 +983,7 @@ function ProcurementApTab({
       type="button"
       onClick={() => onDeleteInvoice(inv.id)}
       aria-label={`Delete invoice ${inv.invoiceNumber}`}
-      className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-1 text-red-600 hover:bg-red-100 hover:text-red-800 cursor-pointer"
+      className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-1 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
     >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -1019,15 +1020,15 @@ function ProcurementApTab({
                       </div>
                     </div>
 
-                    {inv.matchStatus === "Exception" && inv.exceptionReason && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800">
+                    {inv.matchStatus === "Exception" && inv.exceptionReason && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-[#B91C1C]">
                         <span className="inline-flex items-center gap-1.5 font-semibold">
-                          <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-[#B91C1C]" aria-hidden="true" />
                           <span>{inv.exceptionReason}</span>
                         </span>
                         <button
       type="button"
       onClick={() => onResolveInvoiceException(inv.id)}
-      className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-800 whitespace-nowrap cursor-pointer"
+      className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-800 whitespace-nowrap cursor-pointer"
     >
                           Adjust to GRN Qty &amp; Approve
                         </button>
@@ -1052,7 +1053,7 @@ function ProcurementApTab({
             </p>
             <div>
               <label className="block text-xs font-semibold text-[#574E42] mb-1">Linked PO</label>
-              <select
+              <SearchableSelect
     value={invPoId}
     onChange={(e) => {
       const po = erp.purchaseOrders.find((p) => p.id === e.target.value);
@@ -1067,7 +1068,7 @@ function ProcurementApTab({
                 {erp.purchaseOrders.map((po) => <option key={po.id} value={po.id}>
                     {po.poNumber} · {po.materialName} ({po.receivedQuantity} {po.unit} recvd)
                   </option>)}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#574E42] mb-1">
@@ -1151,7 +1152,7 @@ function ProcurementApTab({
     { label: "90+ Days Overdue", val: aging.over90DaysPkr }
   ].map((b) => <div
     key={b.label}
-    className={`rounded-2xl border p-4 ${b.highlight ? "bg-[#1E1B18] border-[#1E1B18] text-white" : b.warn ? "bg-[#FEF5D4] border-[#E8CB7D] text-[#1E1B18]" : "bg-white border-[#E7E0D5] text-[#1E1B18]"}`}
+    className={`rounded-2xl border p-4 ${b.highlight ? "bg-[#1E1B18] border-[#1E1B18] text-[#FDE047]" : b.warn ? "bg-[#FEF9C3] border-[#E8CB7D] text-[#1E1B18]" : "bg-white border-[#E7E0D5] text-[#1E1B18]"}`}
   >
                 <p
     className={`text-[11px] font-semibold ${b.highlight ? "text-[#E7E0D5]" : "text-[#6B6359]"}`}
@@ -1215,7 +1216,7 @@ function ProcurementApTab({
                     <label className="block text-xs font-semibold text-[#574E42] mb-1">
                       Select Unpaid Invoice
                     </label>
-                    <select
+                    <SearchableSelect
     value={payInvoiceId || payableInvoices[0]?.id}
     onChange={(e) => setPayInvoiceId(e.target.value)}
     className="w-full rounded-xl border border-[#DDD5C7] bg-white px-3 py-2 text-sm"
@@ -1224,7 +1225,7 @@ function ProcurementApTab({
                           {i.invoiceNumber} · {i.supplierName} (Bal:{" "}
                           {formatPKR(i.totalPayablePkr - i.paidAmountPkr)})
                         </option>)}
-                    </select>
+                    </SearchableSelect>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -1244,7 +1245,7 @@ function ProcurementApTab({
                       <label className="block text-xs font-semibold text-[#574E42] mb-1">
                         Method
                       </label>
-                      <select
+                      <SearchableSelect
     value={payMethod}
     onChange={(e) => setPayMethod(e.target.value)}
     className="w-full rounded-xl border border-[#DDD5C7] bg-white px-3 py-2 text-sm"
@@ -1253,7 +1254,7 @@ function ProcurementApTab({
                         <option value="Cash">Cash</option>
                         <option value="Cheque">Cheque</option>
                         <option value="Digital Payment">Digital Payment</option>
-                      </select>
+                      </SearchableSelect>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -1261,14 +1262,14 @@ function ProcurementApTab({
                       <label className="block text-xs font-semibold text-[#574E42] mb-1">
                         Account
                       </label>
-                      <select
+                      <SearchableSelect
     value={payAccount}
     onChange={(e) => setPayAccount(e.target.value)}
     className="w-full rounded-xl border border-[#DDD5C7] bg-white px-3 py-2 text-sm"
   >
                         <option value="Meezan Bank Main">Meezan Bank Main</option>
                         <option value="Cash Drawer">Cash Drawer</option>
-                      </select>
+                      </SearchableSelect>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#574E42] mb-1">
@@ -1284,7 +1285,7 @@ function ProcurementApTab({
                   </div>
                   <button
     type="submit"
-    className="w-full rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] py-2.5 text-sm font-bold text-white cursor-pointer"
+    className="w-full rounded-xl bg-[#1E1B18] hover:bg-[#332E29] py-2.5 text-sm font-bold text-[#FDE047] cursor-pointer"
   >
                     Post AP Payment &amp; Journal Entry
                   </button>

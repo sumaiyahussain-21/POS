@@ -32,6 +32,7 @@ import {
   validateAndApplyPromoCode
 } from "../utils/erpExtensions";
 import { RESTAURANT_WHATSAPP_NUMBER } from "../data/seedData";
+import { SearchableSelect } from "./ui/SearchableSelect";
 
 const INITIAL_FORM = {
   customerName: "",
@@ -270,25 +271,25 @@ function CartDrawer({
             <div className="space-y-5 animate-tab-enter">
               {isPlacedCancelled ? (
                 <div className="rounded-2xl bg-red-50 border border-red-200 p-4 flex items-start gap-3">
-                  <XCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <XCircle className="h-5 w-5 text-[#B91C1C] shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
-                    <p className="text-sm font-bold text-red-900">
+                    <p className="text-sm font-bold text-[#B91C1C]">
                       Order #{livePlacedOrder.orderNumber} Cancelled
                     </p>
-                    <p className="text-xs text-red-800 mt-1 leading-relaxed">
+                    <p className="text-xs text-[#B91C1C] mt-1 leading-relaxed">
                       Reason: <strong>{livePlacedOrder.cancelReason || "Cancelled by customer"}</strong>.
                       Removed from the Kitchen Display &amp; synced live with Restaurant Admin.
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl bg-[#ECFDF5] border border-[#25D366]/40 p-4 flex items-start gap-3">
+                <div className="rounded-2xl bg-[#DCFCE7] border border-[#25D366]/40 p-4 flex items-start gap-3">
                   <CheckCircle2 className="h-5 w-5 text-[#15803D] shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
-                    <p className="text-sm font-bold text-[#14532D]">
+                    <p className="text-sm font-bold text-[#15803D]">
                       Order #{livePlacedOrder.orderNumber} Placed — {livePlacedOrder.status}
                     </p>
-                    <p className="text-xs text-[#166534] mt-1 leading-relaxed">
+                    <p className="text-xs text-[#15803D] mt-1 leading-relaxed">
                       Synced live into the Kitchen Display System &amp; Order Tracker. Earned{" "}
                       <strong>+{Math.floor(livePlacedOrder.totalPkr / (loyaltySettings.pkrPerPoint || 50))}</strong>{" "}
                       loyalty points!
@@ -339,7 +340,7 @@ function CartDrawer({
                   <span>{isPlacedCancelled ? "Cancelled Total" : "Total Payable"}</span>
                   <span
                     className={`font-mono tabular-nums text-base ${
-                      isPlacedCancelled ? "line-through text-red-600" : "text-[#1E1B18]"
+                      isPlacedCancelled ? "line-through text-[#B91C1C]" : "text-[#1E1B18]"
                     }`}
                   >
                     {formatPKR(livePlacedOrder.totalPkr)}
@@ -360,12 +361,12 @@ function CartDrawer({
               {!isPlacedCancelled && confirmingCancel && (
                 <div className="rounded-2xl bg-red-50/90 border border-red-200 p-4 space-y-3">
                   <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <AlertTriangle className="h-4 w-4 text-[#B91C1C] shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
-                      <p className="text-xs font-bold text-red-900">
+                      <p className="text-xs font-bold text-[#B91C1C]">
                         Cancel Order #{livePlacedOrder.orderNumber}?
                       </p>
-                      <p className="text-[11px] text-red-800 mt-0.5">
+                      <p className="text-[11px] text-[#B91C1C] mt-0.5">
                         Select a reason below. The kitchen and admin will be notified immediately.
                       </p>
                     </div>
@@ -380,8 +381,8 @@ function CartDrawer({
                           onClick={() => setCancelReason(reason)}
                           className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer ${
                             active
-                              ? "bg-red-600 text-white border-red-600"
-                              : "bg-white text-[#574E42] border-red-200 hover:border-red-400"
+                              ? "bg-red-600 text-white border-red-200"
+                              : "bg-white text-[#574E42] border-red-200 hover:border-red-200"
                           }`}
                         >
                           {reason}
@@ -389,12 +390,12 @@ function CartDrawer({
                       );
                     })}
                   </div>
-                  {cancelError && <p className="text-[11px] font-semibold text-red-700">{cancelError}</p>}
+                  {cancelError && <p className="text-[11px] font-semibold text-[#B91C1C]">{cancelError}</p>}
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
                       onClick={handleConfirmCancelPlaced}
-                      className="flex-1 rounded-xl bg-red-600 hover:bg-red-700 px-3.5 py-2.5 text-xs font-bold text-white cursor-pointer"
+                      className="flex-1 rounded-xl bg-red-600 hover:bg-red-600 px-3.5 py-2.5 text-xs font-bold text-white cursor-pointer"
                     >
                       Confirm Cancellation
                     </button>
@@ -434,7 +435,7 @@ function CartDrawer({
                       <button
                         type="button"
                         onClick={() => setConfirmingCancel(true)}
-                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-red-300 bg-red-50 px-5 py-3 text-sm font-bold text-red-700 transition-colors hover:bg-red-100 hover:border-red-400 cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-bold text-[#B91C1C] transition-colors hover:bg-red-50 hover:border-red-200 cursor-pointer"
                       >
                         <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>Cancel Order</span>
@@ -498,7 +499,7 @@ function CartDrawer({
                     type="button"
                     onClick={() => onChangeFulfillment(m)}
                     className={`rounded-lg py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                      fulfillmentType === m ? "bg-[#FDE047] text-[#1E1B18] shadow-xs" : "text-[#574E42]"
+                      fulfillmentType === m ? "bg-[#1E1B18] text-[#FDE047] shadow-xs" : "text-[#574E42]"
                     }`}
                   >
                     {m}
@@ -516,7 +517,7 @@ function CartDrawer({
                     <MapPin className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
                     Delivery Zone
                   </label>
-                  <select
+                  <SearchableSelect
                     id="checkout-zone"
                     value={selectedZone?.id || ""}
                     onChange={(e) => setSelectedZoneId(e.target.value)}
@@ -527,7 +528,7 @@ function CartDrawer({
                         {z.name} · {z.etaMins} min · Fee {formatPKR(z.feePkr)} (Free ≥ {formatPKR(z.freeAbovePkr)})
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
               )}
 
@@ -540,7 +541,7 @@ function CartDrawer({
                     <Clock className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
                     Pickup Slot
                   </label>
-                  <select
+                  <SearchableSelect
                     id="checkout-slot"
                     value={selectedSlot?.id || ""}
                     onChange={(e) => setSelectedSlotId(e.target.value)}
@@ -551,7 +552,7 @@ function CartDrawer({
                         {s.label} ({s.bookedCount}/{s.capacity} booked)
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
               )}
 
@@ -598,7 +599,7 @@ function CartDrawer({
                         type="button"
                         onClick={() => onRemoveItem(item.cartKey || item.menuItemId)}
                         aria-label={`Remove ${item.name} from bucket`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#786F63] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#786F63] hover:bg-red-50 hover:text-[#B91C1C] cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -631,7 +632,7 @@ function CartDrawer({
                   </button>
                 </div>
                 {promoFeedback && (
-                  <p className={`mt-1.5 text-[11px] font-semibold ${promoFeedback.ok ? "text-[#15803D]" : "text-red-600"}`}>
+                  <p className={`mt-1.5 text-[11px] font-semibold ${promoFeedback.ok ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
                     {promoFeedback.message}
                   </p>
                 )}
@@ -689,10 +690,10 @@ function CartDrawer({
                     }}
                     placeholder="e.g. Bilal Ahmed"
                     className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#1E1B18] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60 ${
-                      errors.customerName ? "border-red-500" : "border-[#D8CFC2] focus:border-[#F59E0B]"
+                      errors.customerName ? "border-red-200" : "border-[#D8CFC2] focus:border-[#F59E0B]"
                     }`}
                   />
-                  {errors.customerName && <p className="mt-1 text-xs text-red-600">{errors.customerName}</p>}
+                  {errors.customerName && <p className="mt-1 text-xs text-[#B91C1C]">{errors.customerName}</p>}
                 </div>
 
                 <div>
@@ -709,13 +710,13 @@ function CartDrawer({
                     }}
                     placeholder="+92 300 4567890"
                     className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm font-mono text-[#1E1B18] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60 ${
-                      errors.whatsappNumber ? "border-red-500" : "border-[#D8CFC2] focus:border-[#F59E0B]"
+                      errors.whatsappNumber ? "border-red-200" : "border-[#D8CFC2] focus:border-[#F59E0B]"
                     }`}
                   />
-                  {errors.whatsappNumber && <p className="mt-1 text-xs text-red-600">{errors.whatsappNumber}</p>}
+                  {errors.whatsappNumber && <p className="mt-1 text-xs text-[#B91C1C]">{errors.whatsappNumber}</p>}
                   {matchedCustomer && (
                     <div className="mt-2 rounded-xl bg-[#FEF9C3]/75 border border-[#F59E0B]/40 p-2.5 flex items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5 text-[#92400E] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 text-[#B45309] font-semibold">
                         <Gift className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         {matchedCustomer.name} ({matchedCustomer.tier}): {matchedCustomer.loyaltyPoints} pts
                       </span>
@@ -725,7 +726,7 @@ function CartDrawer({
                             type="checkbox"
                             checked={redeemPoints}
                             onChange={(e) => setRedeemPoints(e.target.checked)}
-                            className="accent-[#D99116]"
+                            className="accent-[#1E1B18]"
                           />
                           Redeem
                         </label>
@@ -752,10 +753,10 @@ function CartDrawer({
                         : "House / Flat #, Street, Block & Area"
                     }
                     className={`w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#1E1B18] focus:outline-none focus:ring-2 focus:ring-[#FDE047]/60 ${
-                      errors.deliveryAddress ? "border-red-500" : "border-[#D8CFC2] focus:border-[#F59E0B]"
+                      errors.deliveryAddress ? "border-red-200" : "border-[#D8CFC2] focus:border-[#F59E0B]"
                     }`}
                   />
-                  {errors.deliveryAddress && <p className="mt-1 text-xs text-red-600">{errors.deliveryAddress}</p>}
+                  {errors.deliveryAddress && <p className="mt-1 text-xs text-[#B91C1C]">{errors.deliveryAddress}</p>}
                 </div>
 
                 {/* Payment Method Selector (Honest Gateway Status) */}
