@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { INITIAL_ERP_STATE } from "../data/erpSeedData.js";
 import { createInitialState } from "../data/seedData.js";
 import {
+  buildMrpBreakdownBuckets,
   buildSystemAlerts,
   calculatePosTotals,
   calculateZoneDeliveryFee,
@@ -12,8 +13,12 @@ import {
   convertQuantityByUom,
   deductFefoBatches,
   evaluateAutoPoTriggers,
+  extractPoInvoiceAutofill,
   generateNextTokenNumber,
+  generateUniqueInvoiceNumber,
+  getPendingDraftPurchasesSummary,
   runDateRangeMrp,
+  syncMaterialEntriesBatchToStockMaster,
   syncMaterialEntryToInventoryAndAutoPo,
   validateAndApplyPromoCode,
   validateSplitPayment
@@ -332,4 +337,148 @@ test("Material Creation Reorder Feature links supplier and triggers Automatic Pu
   assert.equal(laterTrigger.createdPos[0].supplierId, chosenSupplier.id);
   assert.equal(laterTrigger.dispatchNotifications.length, 0);
 });
+
+test("Material Creation batch sync updates Stock Master inventory and existing stock quantities", () => {
+  const state = createInitialState();
+  const sup = state.suppliers[0];
+  const existingName = state.inventory[0].name;
+  const startingQty = state.inventory[0].currentStock;
+
+  const synced = syncMaterialEntriesBatchToStockMaster({
+    entries: [
+      {
+        id: "mat-csv-1",
+        material: "Sriracha Glaze Bottle",
+        quantity: 18,
+        unit: "litre",
+        deliveryDate: "2026-12-25",
+        netPricePkr: 9000,
+        reorderPoint: 8,
+        leadDays: 2,
+        procurementType: "Draft Purchasing (Draft PO)",
+        supplierId: sup.id,
+        supplierName: sup.name
+      },
+      {
+        id: "mat-csv-2",
+        material: existingName,
+        quantity: 5,
+        unit: state.inventory[0].unit,
+        deliveryDate: "2026-12-25",
+        netPricePkr: 4000,
+        reorderPoint: state.inventory[0].reorderLevel,
+        leadDays: 2,
+        procurementType: "Draft Purchasing (Draft PO)",
+        supplierId: sup.id,
+        supplierName: sup.name
+      }
+    ],
+    inventory: state.inventory,
+    suppliers: state.suppliers,
+    erp: INITIAL_ERP_STATE
+  });
+
+  const newInv = synced.inventory.find((i) => i.name === "Sriracha Glaze Bottle");
+  assert.ok(newInv);
+  assert.equal(newInv.currentStock, 18);
+  assert.equal(synced.entries[0].inventoryItemId, newInv.id);
+  assert.equal(synced.erp.planningMeta[newInv.id].locationBreakdown["Dry Store"], 18);
+
+  const updatedExisting = synced.inventory.find((i) => i.name === existingName);
+  assert.equal(updatedExisting.currentStock, Number((startingQty + 5).toFixed(2)));
+});
+
+test("MRP breakdown buckets separate Required, Available, Used, Short, and Not Used items", () => {
+  const buckets = buildMrpBreakdownBuckets(
+    [
+      {
+        inventoryItemId: "inv-a",
+        materialName: "Chicken Fillet",
+        unit: "kg",
+        grossRequired: 30,
+        availableStock: 12,
+        purchaseRequirement: 18,
+        suggestedOrderQty: 20,
+        supplierId: "sup-1",
+        supplierName: "K&Ns"
+      },
+      {
+        inventoryItemId: "inv-b",
+        materialName: "Brioche Bun",
+        unit: "pcs",
+        grossRequired: 20,
+        availableStock: 50,
+        purchaseRequirement: 0
+      }
+    ],
+    [
+      { id: "inv-a", name: "Chicken Fillet", unit: "kg", currentStock: 12 },
+      { id: "inv-b", name: "Brioche Bun", unit: "pcs", currentStock: 50 },
+      { id: "inv-c", name: "Cola Syrup", unit: "L", currentStock: 14 }
+    ]
+  );
+
+  assert.equal(buckets.itemsRequired.length, 2);
+  assert.equal(buckets.itemsAvailable.length, 2);
+  assert.equal(buckets.itemsUsed.length, 2);
+  assert.equal(buckets.itemsUsed[0].quantity, 12);
+  assert.equal(buckets.itemsUsed[1].quantity, 20);
+  assert.equal(buckets.itemsShort.length, 1);
+  assert.equal(buckets.itemsShort[0].materialName, "Chicken Fillet");
+  assert.equal(buckets.itemsNotUsed.length, 1);
+  assert.equal(buckets.itemsNotUsed[0].materialName, "Cola Syrup");
+});
+
+test("Draft Purchase summary detects Draft POs and MRP Draft POs immediately", () => {
+  const summary = getPendingDraftPurchasesSummary({
+    purchaseOrders: [
+      { id: "po-1", poNumber: "PO-101", status: "Draft", materialName: "Oil", totalPkr: 5000 },
+      { id: "po-2", poNumber: "PO-102", status: "Draft (Pending Approval)", materialName: "Buns", totalPkr: 3000 },
+      { id: "po-3", poNumber: "PO-103", status: "Fully Received", materialName: "Cheese", totalPkr: 4000 }
+    ],
+    mrpDraftPos: [
+      { id: "dpo-1", dpoNumber: "DPO-201", status: "Draft", supplierName: "Fresh Farms", estimatedValuePkr: 2500 },
+      { id: "dpo-2", dpoNumber: "DPO-202", status: "Converted to PO", supplierName: "Old Co", estimatedValuePkr: 900 }
+    ]
+  });
+
+  assert.equal(summary.totalCount, 3);
+  assert.equal(summary.poCount, 2);
+  assert.equal(summary.mrpDraftPoCount, 1);
+  assert.equal(summary.totalEstimatedPkr, 10500);
+});
+
+test("Unique invoice number generator never collides and PO autofill computes exact totals", () => {
+  const nextInv = generateUniqueInvoiceNumber(
+    [
+      { invoiceNumber: "INV-V1001" },
+      { invoiceNumber: "INV-V1005" }
+    ],
+    "INV-V"
+  );
+  assert.equal(nextInv, "INV-V1006");
+
+  const af = extractPoInvoiceAutofill(
+    {
+      id: "po-9",
+      poNumber: "PO-900",
+      supplierId: "sup-1",
+      supplierName: "Prime Poultry",
+      unit: "kg",
+      items: [
+        { inventoryItemId: "inv-1", materialName: "Chicken Fillet", orderedQuantity: 10, unit: "kg", unitPricePkr: 900, netPricePkr: 9000 },
+        { inventoryItemId: "inv-2", materialName: "Wings", orderedQuantity: 5, unit: "kg", unitPricePkr: 600, netPricePkr: 3000 }
+      ]
+    },
+    16
+  );
+
+  assert.equal(af.supplierName, "Prime Poultry");
+  assert.equal(af.materialName, "Chicken Fillet, Wings");
+  assert.equal(af.qty, 15);
+  assert.equal(af.netPricePkr, 12000);
+  assert.equal(af.taxPkr, 1920);
+  assert.equal(af.totalPricePkr, 13920);
+});
+
 

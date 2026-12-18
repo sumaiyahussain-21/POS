@@ -803,11 +803,25 @@ export function syncMaterialEntryToInventoryAndAutoPo({
 
   let syncedInvItem;
   let nextInventory;
+  let nextLocationBreakdown;
   if (existingInv) {
+    const prevBreakdown = erp.planningMeta?.[existingInv.id]?.locationBreakdown || {
+      "Dry Store": existingInv.currentStock,
+      "Cold Storage": 0,
+      "Kitchen Line": 0
+    };
+    const nextStock = Number(((Number(existingInv.currentStock) || 0) + (qty > 0 ? qty : 0)).toFixed(2));
+    nextLocationBreakdown = {
+      ...prevBreakdown,
+      "Dry Store": Number(((Number(prevBreakdown["Dry Store"]) || 0) + (qty > 0 ? qty : 0)).toFixed(2))
+    };
     syncedInvItem = {
       ...existingInv,
+      name: entry.material || existingInv.name,
+      currentStock: nextStock,
       unit: entry.unit || existingInv.unit,
       reorderLevel: rop,
+      reorderQuantity: Math.max(existingInv.reorderQuantity || 10, Math.round(rop * 2)),
       leadDays: lead,
       procurementType: entry.procurementType,
       supplierId: matchedSupplier?.id || entry.supplierId || existingInv.supplierId,
@@ -817,6 +831,11 @@ export function syncMaterialEntryToInventoryAndAutoPo({
     };
     nextInventory = inventory.map((inv) => (inv.id === existingInv.id ? syncedInvItem : inv));
   } else {
+    nextLocationBreakdown = {
+      "Dry Store": Number(qty.toFixed(2)),
+      "Cold Storage": 0,
+      "Kitchen Line": 0
+    };
     syncedInvItem = {
       id: `inv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       sku: `RM-${String(inventory.length + 1).padStart(3, "0")}`,
@@ -855,11 +874,7 @@ export function syncMaterialEntryToInventoryAndAutoPo({
       autoPoSupplierId: syncedInvItem.supplierId,
       autoPoSupplierName: syncedInvItem.supplierName,
       storageLocation: prevMeta.storageLocation || "Dry Store",
-      locationBreakdown: prevMeta.locationBreakdown || {
-        "Dry Store": syncedInvItem.currentStock,
-        "Cold Storage": 0,
-        "Kitchen Line": 0
-      }
+      locationBreakdown: nextLocationBreakdown
     }
   };
 
@@ -957,4 +972,293 @@ export function syncMaterialEntryToInventoryAndAutoPo({
     dispatchNotifications
   };
 }
+
+export function syncMaterialEntriesBatchToStockMaster({
+  entries = [],
+  inventory = [],
+  suppliers = [],
+  erp = {},
+  nowIso = new Date().toISOString()
+}) {
+  let currentInventory = Array.isArray(inventory) ? inventory : [];
+  let currentErp = erp || {};
+  const linkedEntries = [];
+  const triggeredPos = [];
+  const dispatchNotifications = [];
+
+  for (const entry of entries) {
+    const out = syncMaterialEntryToInventoryAndAutoPo({
+      entry,
+      inventory: currentInventory,
+      suppliers,
+      erp: currentErp,
+      nowIso
+    });
+    currentInventory = out.inventory;
+    currentErp = out.erp;
+    linkedEntries.push(out.entry);
+    if (out.triggeredPos?.length) triggeredPos.push(...out.triggeredPos);
+    if (out.dispatchNotifications?.length) dispatchNotifications.push(...out.dispatchNotifications);
+  }
+
+  return {
+    entries: linkedEntries,
+    inventory: currentInventory,
+    erp: currentErp,
+    triggeredPos,
+    dispatchNotifications
+  };
+}
+
+export function buildMrpBreakdownBuckets(materialRows = [], allInventory = []) {
+  const rows = Array.isArray(materialRows) ? materialRows : [];
+  const analyzedIds = new Set();
+
+  const itemsRequired = [];
+  const itemsAvailable = [];
+  const itemsUsed = [];
+  const itemsShort = [];
+  const itemsNotUsed = [];
+
+  for (const row of rows) {
+    const id = row.inventoryItemId || row.id;
+    if (id) analyzedIds.add(id);
+    const name = row.materialName || row.name || id || "Material";
+    const unit = row.unit || "units";
+    const gross = Number(row.grossRequired ?? row.grossRequirement ?? 0) || 0;
+    const avail = Number(row.availableStock ?? row.onHandStock ?? 0) || 0;
+    const shortage = Number(row.purchaseRequirement ?? row.netShortage ?? 0) || 0;
+    const suggestedQty = Number(row.suggestedOrderQty ?? shortage) || 0;
+    const usedQty = Number(Math.min(gross, Math.max(0, avail)).toFixed(2));
+    const remainingQty = Number(Math.max(0, avail - gross).toFixed(2));
+
+    if (gross > 0) {
+      itemsRequired.push({
+        inventoryItemId: id,
+        materialName: name,
+        unit,
+        quantity: Number(gross.toFixed(2)),
+        supplierId: row.supplierId || row.preferredSupplierId || "",
+        supplierName: row.supplierName || row.preferredSupplierName || "Unassigned Supplier",
+        unitPricePkr: Number(row.unitPricePkr ?? row.estimatedUnitCostPkr ?? 0) || 0
+      });
+    }
+
+    if (avail > 0) {
+      itemsAvailable.push({
+        inventoryItemId: id,
+        materialName: name,
+        unit,
+        quantity: Number(avail.toFixed(2))
+      });
+    }
+
+    if (usedQty > 0) {
+      itemsUsed.push({
+        inventoryItemId: id,
+        materialName: name,
+        unit,
+        quantity: usedQty
+      });
+    }
+
+    if (shortage > 0) {
+      itemsShort.push({
+        inventoryItemId: id,
+        materialName: name,
+        unit,
+        quantity: Number(shortage.toFixed(2)),
+        suggestedOrderQty: suggestedQty > 0 ? suggestedQty : Math.ceil(shortage),
+        supplierId: row.supplierId || row.preferredSupplierId || "",
+        supplierName: row.supplierName || row.preferredSupplierName || "Unassigned Supplier",
+        unitPricePkr: Number(row.unitPricePkr ?? row.estimatedUnitCostPkr ?? 0) || 0,
+        estimatedCostPkr: Number(row.estimatedCostPkr || 0) || 0,
+        requirementDate: row.requirementDate || ""
+      });
+    } else if (avail > 0 && remainingQty > 0 && gross === 0) {
+      itemsNotUsed.push({
+        inventoryItemId: id,
+        materialName: name,
+        unit,
+        quantity: remainingQty,
+        reason: "Not required in current MRP run"
+      });
+    }
+  }
+
+  for (const inv of allInventory || []) {
+    if (analyzedIds.has(inv.id)) continue;
+    itemsNotUsed.push({
+      inventoryItemId: inv.id,
+      materialName: inv.name,
+      unit: inv.unit || "units",
+      quantity: Number((inv.currentStock || 0).toFixed(2)),
+      reason: "Not used in current MRP run"
+    });
+  }
+
+  return {
+    itemsRequired,
+    itemsAvailable,
+    itemsUsed,
+    itemsShort,
+    itemsNotUsed
+  };
+}
+
+export function getPendingDraftPurchasesSummary(erp = {}) {
+  const purchaseOrders = Array.isArray(erp?.purchaseOrders) ? erp.purchaseOrders : [];
+  const mrpDraftPos = Array.isArray(erp?.mrpDraftPos) ? erp.mrpDraftPos : [];
+
+  const pendingPos = purchaseOrders.filter((po) => {
+    const st = String(po?.status || "").trim().toLowerCase();
+    return st === "draft" || st === "draft (pending approval)" || st === "submitted for approval";
+  });
+
+  const pendingMrpDrafts = mrpDraftPos.filter((dpo) => {
+    const st = String(dpo?.status || "").trim().toLowerCase();
+    return st === "draft" || st === "submitted for approval";
+  });
+
+  const poValue = pendingPos.reduce((s, p) => s + (Number(p.totalPkr) || 0), 0);
+  const dpoValue = pendingMrpDrafts.reduce((s, d) => s + (Number(d.estimatedValuePkr) || 0), 0);
+
+  return {
+    totalCount: pendingPos.length + pendingMrpDrafts.length,
+    poCount: pendingPos.length,
+    mrpDraftPoCount: pendingMrpDrafts.length,
+    poNumbers: pendingPos.map((p) => p.poNumber).filter(Boolean),
+    dpoNumbers: pendingMrpDrafts.map((d) => d.dpoNumber).filter(Boolean),
+    totalEstimatedPkr: Math.round(poValue + dpoValue),
+    previewItems: [
+      ...pendingPos.slice(0, 3).map((p) => `${p.poNumber} · ${p.materialName || p.supplierName}`),
+      ...pendingMrpDrafts.slice(0, 3).map((d) => `${d.dpoNumber} · ${d.supplierName}`)
+    ].slice(0, 4)
+  };
+}
+
+export function generateUniqueInvoiceNumber(existingInvoices = [], prefix = "INV-V") {
+  const existingSet = new Set(
+    (Array.isArray(existingInvoices) ? existingInvoices : [])
+      .map((inv) => String(inv?.invoiceNumber || "").trim().toUpperCase())
+      .filter(Boolean)
+  );
+  let maxNum = 1000;
+  for (const numStr of existingSet) {
+    if (numStr.startsWith(prefix.toUpperCase())) {
+      const tail = numStr.slice(prefix.length).replace(/[^\d]/g, "");
+      const parsed = Number.parseInt(tail, 10);
+      if (Number.isFinite(parsed) && parsed > maxNum && parsed < 999999) {
+        maxNum = parsed;
+      }
+    }
+  }
+  let candidateNum = maxNum + 1;
+  let candidate = `${prefix}${candidateNum}`;
+  while (existingSet.has(candidate.toUpperCase())) {
+    candidateNum += 1;
+    candidate = `${prefix}${candidateNum}`;
+  }
+  return candidate;
+}
+
+export function extractPoInvoiceAutofill(po, defaultTaxPct = 16) {
+  if (!po) {
+    return {
+      poId: "",
+      poNumber: "",
+      supplierId: "",
+      supplierName: "",
+      materialName: "",
+      items: [],
+      qty: 0,
+      unit: "units",
+      unitRatePkr: 0,
+      netPricePkr: 0,
+      taxPct: defaultTaxPct,
+      taxPkr: 0,
+      totalPricePkr: 0
+    };
+  }
+
+  const normalizedItems =
+    Array.isArray(po.items) && po.items.length > 0
+      ? po.items.map((line, idx) => {
+          const lineQty = Number(line.orderedQuantity ?? line.quantity ?? 0) || 0;
+          const lineRate = Number(line.unitPricePkr ?? 0) || 0;
+          const lineNet = Number(line.netPricePkr ?? Math.round(lineQty * lineRate)) || 0;
+          return {
+            key: `${po.id}-item-${idx}`,
+            inventoryItemId: line.inventoryItemId || po.inventoryItemId || "",
+            materialName: line.materialName || po.materialName || "Material",
+            quantity: lineQty,
+            unit: line.unit || po.unit || "units",
+            unitPricePkr: lineRate > 0 ? lineRate : lineQty > 0 ? Math.round(lineNet / lineQty) : 0,
+            netPricePkr: lineNet
+          };
+        })
+      : [
+          {
+            key: `${po.id}-single`,
+            inventoryItemId: po.inventoryItemId || "",
+            materialName: po.materialName || "Material",
+            quantity:
+              Number(po.receivedQuantity) > 0
+                ? Number(po.receivedQuantity)
+                : Number(po.orderedQuantity) || 0,
+            unit: po.unit || "units",
+            unitPricePkr: Number(po.unitPricePkr) || 0,
+            netPricePkr: Number(
+              po.totalPkr ??
+                Math.round(
+                  (Number(po.receivedQuantity) > 0
+                    ? Number(po.receivedQuantity)
+                    : Number(po.orderedQuantity) || 0) * (Number(po.unitPricePkr) || 0)
+                )
+            )
+          }
+        ];
+
+  const totalQty = Number(normalizedItems.reduce((s, i) => s + (Number(i.quantity) || 0), 0).toFixed(2));
+  const netPricePkr = Math.round(
+    normalizedItems.reduce((s, i) => s + (Number(i.netPricePkr) || 0), 0) || Number(po.totalPkr) || 0
+  );
+  const effectiveUnitRate =
+    normalizedItems.length === 1
+      ? normalizedItems[0].unitPricePkr
+      : totalQty > 0
+        ? Math.round(netPricePkr / totalQty)
+        : Number(po.unitPricePkr) || 0;
+  const materialNameSummary =
+    normalizedItems.length > 1
+      ? normalizedItems.map((i) => i.materialName).join(", ")
+      : normalizedItems[0]?.materialName || po.materialName || "";
+
+  const explicitTax = Number(po.taxPkr);
+  const taxPct =
+    Number.isFinite(Number(po.taxRatePct)) && Number(po.taxRatePct) >= 0
+      ? Number(po.taxRatePct)
+      : defaultTaxPct;
+  const taxPkr =
+    Number.isFinite(explicitTax) && explicitTax > 0
+      ? Math.round(explicitTax)
+      : Math.round((netPricePkr * taxPct) / 100);
+
+  return {
+    poId: po.id || "",
+    poNumber: po.poNumber || "",
+    supplierId: po.supplierId || "",
+    supplierName: po.supplierName || "",
+    materialName: materialNameSummary,
+    items: normalizedItems,
+    qty: totalQty,
+    unit: normalizedItems.length === 1 ? normalizedItems[0].unit : po.unit || "items",
+    unitRatePkr: effectiveUnitRate,
+    netPricePkr,
+    taxPct,
+    taxPkr,
+    totalPricePkr: netPricePkr + taxPkr
+  };
+}
+
 

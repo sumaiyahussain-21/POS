@@ -12,12 +12,14 @@ import {
   X
 } from "lucide-react";
 import { calculateSupplierInvoiceTotals } from "../../utils/erpLogic";
+import { extractPoInvoiceAutofill, generateUniqueInvoiceNumber } from "../../utils/erpExtensions";
 import { formatPKR } from "../../utils/storeLogic";
 import { SearchableSelect } from "../ui/SearchableSelect";
 
 function SupplierInvoiceFromPoModal({
   po,
   existingInvoice = null,
+  existingInvoices = [],
   initialMode = "create", // "create" | "pay"
   onClose,
   onCreateInvoice,
@@ -57,13 +59,18 @@ function SupplierInvoiceFromPoModal({
   const [step, setStep] = useState(() => (initialMode === "pay" && existingInvoice ? "paying" : "entry"));
   const [savedInvoice, setSavedInvoice] = useState(() => (initialMode === "pay" ? existingInvoice : null));
 
+  const poAutofill = useMemo(() => extractPoInvoiceAutofill(po, 16), [po]);
+
   // Invoice Entry Form State (auto-filled from PO)
-  const [invoiceNumber, setInvoiceNumber] = useState(() => `SUP-INV-${Date.now().toString().slice(-4)}`);
+  const [invoiceNumber, setInvoiceNumber] = useState(() =>
+    generateUniqueInvoiceNumber(existingInvoices, "SUP-INV-")
+  );
   const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
   const [discountType, setDiscountType] = useState("flat"); // "flat" | "percent"
   const [discountValue, setDiscountValue] = useState("0");
   const [taxType, setTaxType] = useState("percent"); // "percent" | "flat"
-  const [taxValue, setTaxValue] = useState("0");
+  const [taxValue, setTaxValue] = useState(String(poAutofill.taxPct ?? 16));
+  const [paidPriceInput, setPaidPriceInput] = useState("");
   const [specialScheme, setSpecialScheme] = useState("");
   const [finalBillOverride, setFinalBillOverride] = useState("");
   const [formError, setFormError] = useState("");
@@ -116,17 +123,19 @@ function SupplierInvoiceFromPoModal({
       return;
     }
 
+    const manualPaid = Math.max(0, Math.round(Number(paidPriceInput) || 0));
     const created = onCreateInvoice({
       poId: po.id,
       invoiceNumber: invoiceNumber.trim(),
-      invoiceQuantity: po.receivedQuantity > 0 ? po.receivedQuantity : po.orderedQuantity,
-      invoiceUnitPricePkr: po.unitPricePkr,
+      invoiceQuantity: poAutofill.qty || po.orderedQuantity,
+      invoiceUnitPricePkr: poAutofill.unitRatePkr || po.unitPricePkr,
       subtotalPkr: poSubtotal,
       discountType,
       discountValue: Math.max(0, Number(discountValue) || 0),
       taxType,
       taxValue: Math.max(0, Number(taxValue) || 0),
       finalBillOverridePkr: finalBillOverride !== "" ? effectiveFinalBillPkr : undefined,
+      paidAmountPkr: manualPaid,
       dueDate,
       specialScheme: specialScheme.trim(),
       notes: specialScheme.trim(),
@@ -135,9 +144,18 @@ function SupplierInvoiceFromPoModal({
 
     if (created) {
       setSavedInvoice(created);
-      setPayAmount(String(created.totalPayablePkr));
+      const remaining = Math.max(0, created.totalPayablePkr - (created.paidAmountPkr || 0));
+      setPayAmount(String(remaining));
       setPayReference(`PAY-${Date.now().toString().slice(-5)}`);
-      setStep("saved");
+      setStep(remaining <= 0 ? "paid" : "saved");
+      if (remaining <= 0) {
+        setRecordedPayment({
+          amountPkr: created.paidAmountPkr || 0,
+          method: "Manual Entry",
+          account: "Meezan Bank Main",
+          reference: created.invoiceNumber
+        });
+      }
     }
   };
 
@@ -286,7 +304,7 @@ function SupplierInvoiceFromPoModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="modal-inv-num" className="block font-bold text-[#574E42] mb-1">
-                      Supplier Invoice # <span className="text-[#B91C1C]">*</span>
+                      Invoice Number (Auto-Generated) <span className="text-[#B91C1C]">*</span>
                     </label>
                     <input
                       id="modal-inv-num"
@@ -295,8 +313,63 @@ function SupplierInvoiceFromPoModal({
                       required
                       value={invoiceNumber}
                       onChange={(e) => setInvoiceNumber(e.target.value)}
-                      placeholder="e.g. SUP-INV-9024"
-                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-mono font-bold text-[#1E1B18]"
+                      placeholder="e.g. SUP-INV-1001"
+                      className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF8F4] px-3 py-2 font-mono font-bold text-[#1E1B18]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#574E42] mb-1">
+                      Purchase Order Number
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={po.poNumber}
+                      className="w-full rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3 py-2 font-mono font-bold text-[#1E1B18]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#574E42] mb-1">
+                      Supplier Name
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={poAutofill.supplierName}
+                      className="w-full rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3 py-2 font-semibold text-[#1E1B18]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#574E42] mb-1">
+                      Material Name
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={poAutofill.materialName}
+                      className="w-full rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3 py-2 font-semibold text-[#1E1B18]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#574E42] mb-1">
+                      Qty
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${poAutofill.qty} ${poAutofill.unit}`}
+                      className="w-full rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3 py-2 font-mono font-bold text-[#1E1B18]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#574E42] mb-1">
+                      Net Price (PKR)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={formatPKR(poSubtotal)}
+                      className="w-full rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3 py-2 font-mono font-bold text-[#1E1B18]"
                     />
                   </div>
                   <div>
@@ -348,7 +421,7 @@ function SupplierInvoiceFromPoModal({
 
                   <div>
                     <label htmlFor="modal-inv-tax" className="block font-bold text-[#574E42] mb-1">
-                      Supplier Tax / GST
+                      Tax / GST
                     </label>
                     <div className="flex gap-1.5">
                       <SearchableSelect
@@ -383,7 +456,7 @@ function SupplierInvoiceFromPoModal({
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label htmlFor="modal-final-bill" className="font-bold text-[#574E42]">
-                        Final Bill Amount (PKR) <span className="text-[#B91C1C]">*</span>
+                        Total Price (PKR) <span className="text-[#B91C1C]">*</span>
                       </label>
                       {finalBillOverride !== "" && (
                         <button
@@ -407,6 +480,23 @@ function SupplierInvoiceFromPoModal({
                   </div>
 
                   <div>
+                    <label htmlFor="modal-paid-price" className="block font-bold text-[#574E42] mb-1">
+                      Paid Price (PKR — Manual Entry)
+                    </label>
+                    <input
+                      id="modal-paid-price"
+                      data-testid="modal-paid-price-input"
+                      type="number"
+                      min={0}
+                      max={Math.max(0, effectiveFinalBillPkr)}
+                      value={paidPriceInput}
+                      onChange={(e) => setPaidPriceInput(e.target.value)}
+                      placeholder="Enter amount paid (0 if unpaid)"
+                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 font-mono font-bold text-[#15803D]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
                     <label htmlFor="modal-scheme" className="block font-bold text-[#574E42] mb-1">
                       Special Scheme / Vendor Note
                     </label>

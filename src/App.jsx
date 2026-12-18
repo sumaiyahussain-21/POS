@@ -31,7 +31,10 @@ import {
   deductFefoBatches,
   evaluateAutoPoTriggers,
   generateNextTokenNumber,
+  generateUniqueInvoiceNumber,
+  getPendingDraftPurchasesSummary,
   isAutomaticProcurementType,
+  syncMaterialEntriesBatchToStockMaster,
   syncMaterialEntryToInventoryAndAutoPo
 } from "./utils/erpExtensions";
 import {
@@ -145,6 +148,7 @@ function App() {
   const audioRef = useRef(null);
   const hydratedRef = useRef(false);
   const saveTimerRef = useRef(null);
+  const draftNoticeShownRef = useRef(false);
 
   // Hydrate persistent server state & honest integration status on mount
   useEffect(() => {
@@ -160,11 +164,34 @@ function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then((payload) => {
         if (!active) return;
+        let resolvedErp = erp;
         if (payload && payload.persisted && payload.state && payload.erp) {
           setState(payload.state);
-          setErp(hydrateErpState(payload.erp));
+          resolvedErp = hydrateErpState(payload.erp);
+          setErp(resolvedErp);
         }
         hydratedRef.current = true;
+        if (!draftNoticeShownRef.current) {
+          const draftSummary = getPendingDraftPurchasesSummary(resolvedErp);
+          if (draftSummary.totalCount > 0) {
+            draftNoticeShownRef.current = true;
+            const id = Date.now();
+            setToast({
+              id,
+              tone: "alert",
+              title: `${draftSummary.totalCount} Pending Draft Purchase${draftSummary.totalCount === 1 ? "" : "s"}`,
+              detail: `Items are pending in Draft Purchase (${draftSummary.previewItems.join(", ")}).`,
+              actionLabel: "Review Draft POs",
+              onAction: () => {
+                setAdminTab("purchase-orders");
+                setActiveView("admin");
+              }
+            });
+            window.setTimeout(() => {
+              setToast((current) => (current?.id === id ? null : current));
+            }, 9000);
+          }
+        }
       })
       .catch(() => {
         hydratedRef.current = true;
@@ -1967,9 +1994,25 @@ function App() {
 
     const today = new Date().toISOString().slice(0, 10);
     const schemeNote = (input.specialScheme || input.notes || "").trim();
+    const resolvedInvoiceNumber =
+      input.invoiceNumber && String(input.invoiceNumber).trim()
+        ? String(input.invoiceNumber).trim()
+        : generateUniqueInvoiceNumber(erp.invoices || [], "INV-V");
+    const manualPaidRaw = Math.max(0, Math.round(Number(input.paidAmountPkr) || 0));
+    const initialPaid = Math.min(finalPayablePkr, manualPaidRaw);
+    const resolvedStatus =
+      initialPaid >= finalPayablePkr && finalPayablePkr > 0
+        ? "Fully Paid"
+        : initialPaid > 0
+          ? "Partially Paid"
+          : match.matchStatus === "Matched"
+            ? "Ready for Payment"
+            : "Exception";
+    const payNumber = `PAY-${Date.now().toString().slice(-6)}`;
+
     const newInv = {
       id: `inv-doc-${Date.now()}`,
-      invoiceNumber: input.invoiceNumber,
+      invoiceNumber: resolvedInvoiceNumber,
       poId: po.id,
       poNumber: po.poNumber,
       supplierId: po.supplierId,
@@ -1992,38 +2035,78 @@ function App() {
       taxValue,
       taxPkr: totals.taxPkr,
       totalPayablePkr: finalPayablePkr,
-      paidAmountPkr: 0,
+      paidAmountPkr: initialPaid,
       invoiceDate: today,
       dueDate: input.dueDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
       specialScheme: (input.specialScheme || "").trim(),
       notes: schemeNote,
       matchStatus: match.matchStatus,
       exceptionReason: match.exceptionReason,
-      status: match.matchStatus === "Matched" ? "Ready for Payment" : "Exception"
+      status: resolvedStatus
     };
+
+    const newPayments =
+      initialPaid > 0
+        ? [
+            {
+              id: `pay-${Date.now()}`,
+              paymentNumber: payNumber,
+              invoiceId: newInv.id,
+              invoiceNumber: newInv.invoiceNumber,
+              supplierName: po.supplierName,
+              amountPkr: initialPaid,
+              method: input.paymentMethod || "Manual Entry",
+              account: input.paymentAccount || "Meezan Bank Main",
+              reference: input.paymentReference || newInv.invoiceNumber,
+              paymentDate: today,
+              recordedBy: state.adminUser?.name || "Admin"
+            }
+          ]
+        : [];
+
+    const newJournalEntries = [
+      ...(initialPaid > 0
+        ? [
+            {
+              id: `je-pay-${Date.now()}`,
+              entryNumber: `JE-${(Date.now() + 1).toString().slice(-6)}`,
+              date: today,
+              reference: payNumber,
+              description: `Initial Payment — ${po.supplierName} (${newInv.invoiceNumber})`,
+              debitAccount: "2100 · Accounts Payable",
+              creditAccount:
+                (input.paymentAccount || "Meezan Bank Main") === "Cash Drawer"
+                  ? "1010 · Cash Drawer"
+                  : "1020 · Meezan Bank Main",
+              amountPkr: initialPaid
+            }
+          ]
+        : []),
+      {
+        id: `je-inv-${Date.now()}`,
+        entryNumber: `JE-${Date.now().toString().slice(-6)}`,
+        date: today,
+        reference: newInv.invoiceNumber,
+        description: `Supplier Invoice — ${po.supplierName} (Subtotal PKR ${totals.subtotalPkr.toLocaleString()}, Disc -PKR ${totals.discountPkr.toLocaleString()}, Tax +PKR ${totals.taxPkr.toLocaleString()})`,
+        debitAccount: "1200 · Purchases & Input Tax",
+        creditAccount: "2100 · Accounts Payable",
+        amountPkr: finalPayablePkr
+      }
+    ];
 
     setErp((prev) => ({
       ...prev,
       invoices: [newInv, ...(prev.invoices || [])],
-      journalEntries: [
-        {
-          id: `je-inv-${Date.now()}`,
-          entryNumber: `JE-${Date.now().toString().slice(-6)}`,
-          date: today,
-          reference: newInv.invoiceNumber,
-          description: `Supplier Invoice — ${po.supplierName} (Subtotal PKR ${totals.subtotalPkr.toLocaleString()}, Disc -PKR ${totals.discountPkr.toLocaleString()}, Tax +PKR ${totals.taxPkr.toLocaleString()})`,
-          debitAccount: "1200 · Purchases & Input Tax",
-          creditAccount: "2100 · Accounts Payable",
-          amountPkr: finalPayablePkr
-        },
-        ...(prev.journalEntries || [])
-      ]
+      payments: [...newPayments, ...(prev.payments || [])],
+      journalEntries: [...newJournalEntries, ...(prev.journalEntries || [])]
     }));
 
     showToast(
       "emerald",
       `Invoice ${newInv.invoiceNumber} Saved`,
-      `Final Bill PKR ${finalPayablePkr.toLocaleString()} (Disc -${totals.discountPkr.toLocaleString()} · Tax +${totals.taxPkr.toLocaleString()}). Ready for payment.`
+      initialPaid > 0
+        ? `Total PKR ${finalPayablePkr.toLocaleString()} · Paid PKR ${initialPaid.toLocaleString()} (${resolvedStatus}).`
+        : `Final Bill PKR ${finalPayablePkr.toLocaleString()} (Disc -${totals.discountPkr.toLocaleString()} · Tax +${totals.taxPkr.toLocaleString()}). Ready for payment.`
     );
     return newInv;
   };
@@ -2561,30 +2644,78 @@ function App() {
       });
       const data = await resp.json();
       if (resp.ok && data?.ok) {
-        if (Array.isArray(data.materialEntries)) {
-          setErp((prev) => ({ ...prev, materialEntries: data.materialEntries }));
+        if (Array.isArray(data.inventory)) {
+          setState((prev) => ({ ...prev, inventory: data.inventory }));
         }
-        showToast("emerald", "Materials CSV Imported", data.summary || `Imported from ${fileName}.`);
+        setErp((prev) => ({
+          ...prev,
+          materialEntries: Array.isArray(data.materialEntries) ? data.materialEntries : prev.materialEntries,
+          planningMeta: data.planningMeta || prev.planningMeta,
+          supplierMappings: Array.isArray(data.supplierMappings) ? data.supplierMappings : prev.supplierMappings,
+          purchaseOrders: Array.isArray(data.purchaseOrders) ? data.purchaseOrders : prev.purchaseOrders,
+          supplierNotifications: Array.isArray(data.supplierNotifications)
+            ? data.supplierNotifications
+            : prev.supplierNotifications,
+          autoPoConfig: data.autoPoConfig || prev.autoPoConfig
+        }));
+        showToast(
+          "emerald",
+          "Materials CSV Imported & Synced",
+          data.summary || `Imported from ${fileName} and synced to Stock Master.`
+        );
         return data;
       }
       return { ok: false, errors: data?.errors || ["Materials CSV validation failed."] };
     } catch {
       const parsed = parseAndImportMaterialsCsv(csvText, erp.materialEntries || [], state.suppliers);
       if (!parsed.ok) return parsed;
+      const synced = syncMaterialEntriesBatchToStockMaster({
+        entries: parsed.importedRows,
+        inventory: state.inventory,
+        suppliers: state.suppliers,
+        erp
+      });
+      setState((prev) => ({ ...prev, inventory: synced.inventory }));
       setErp((prev) => ({
-        ...prev,
-        materialEntries: [...parsed.importedRows, ...(prev.materialEntries || [])]
+        ...synced.erp,
+        materialEntries: [...synced.entries, ...(prev.materialEntries || [])]
       }));
-      showToast("emerald", "Materials CSV Imported (Local)", parsed.summary);
+      showToast("emerald", "Materials CSV Imported & Synced (Local)", parsed.summary);
       return parsed;
     }
   };
 
   const handleDeleteMaterialEntry = (entryId) => {
+    const targetEntry = (erp.materialEntries || []).find((m) => m.id === entryId);
+    const linkedInvId = targetEntry?.inventoryItemId;
+    const usedInRecipe = linkedInvId
+      ? state.menu.some((m) => (m.recipe || []).some((r) => r.inventoryItemId === linkedInvId))
+      : false;
+    const usedInOtherEntry = linkedInvId
+      ? (erp.materialEntries || []).some((m) => m.id !== entryId && m.inventoryItemId === linkedInvId)
+      : false;
+    const usedInPo = linkedInvId
+      ? (erp.purchaseOrders || []).some(
+          (po) =>
+            po.inventoryItemId === linkedInvId ||
+            (po.items || []).some((it) => it.inventoryItemId === linkedInvId)
+        )
+      : false;
+
     setErp((prev) => ({
       ...prev,
       materialEntries: (prev.materialEntries || []).filter((m) => m.id !== entryId)
     }));
+
+    if (linkedInvId && !usedInRecipe && !usedInOtherEntry && !usedInPo) {
+      setState((prev) => ({
+        ...prev,
+        inventory: prev.inventory.filter((inv) => inv.id !== linkedInvId)
+      }));
+      showToast("alert", "Material & Stock Master Synced", "Deleted material entry and removed its unused SKU from Stock Master.");
+      return;
+    }
+
     showToast("alert", "Material Removed", "Deleted material entry from Material Creation table.");
   };
 
