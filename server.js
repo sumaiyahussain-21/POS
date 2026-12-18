@@ -20,7 +20,10 @@ import {
   convertDraftPoToOfficialPo,
   runFgBasedMrp,
 } from './src/utils/fgMrpEngine.js';
-import { syncMaterialEntryToInventoryAndAutoPo } from './src/utils/erpExtensions.js';
+import {
+  syncMaterialEntriesBatchToStockMaster,
+  syncMaterialEntryToInventoryAndAutoPo,
+} from './src/utils/erpExtensions.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -280,10 +283,31 @@ app.post('/api/materials/import-csv', async (req, res) => {
       if (!parsed.ok) {
         return { status: 400, body: parsed };
       }
-      const nextEntries = [...parsed.importedRows, ...existing];
-      const nextErp = { ...db.erp, materialEntries: nextEntries };
-      await writeDbAtomic(db.store, nextErp);
-      return { status: 200, body: { ...parsed, materialEntries: nextEntries } };
+      const synced = syncMaterialEntriesBatchToStockMaster({
+        entries: parsed.importedRows,
+        inventory: db.store.inventory || [],
+        suppliers,
+        erp: db.erp,
+      });
+      const nextEntries = [...synced.entries, ...existing];
+      const nextStore = { ...db.store, inventory: synced.inventory };
+      const nextErp = { ...synced.erp, materialEntries: nextEntries };
+      await writeDbAtomic(nextStore, nextErp);
+      return {
+        status: 200,
+        body: {
+          ...parsed,
+          importedRows: synced.entries,
+          materialEntries: nextEntries,
+          inventory: nextStore.inventory,
+          planningMeta: nextErp.planningMeta,
+          supplierMappings: nextErp.supplierMappings,
+          purchaseOrders: nextErp.purchaseOrders,
+          supplierNotifications: nextErp.supplierNotifications,
+          autoPoConfig: nextErp.autoPoConfig,
+          triggeredPos: synced.triggeredPos,
+        },
+      };
     });
     res.status(result.status).json(result.body);
   } catch (err) {

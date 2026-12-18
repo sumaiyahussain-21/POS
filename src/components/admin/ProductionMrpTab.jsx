@@ -21,10 +21,12 @@ import {
   calculateProductCosting,
   calculateProductionYieldAndVariance
 } from "../../utils/erpLogic";
-import { runDateRangeMrp } from "../../utils/erpExtensions";
+import { buildMrpBreakdownBuckets, runDateRangeMrp } from "../../utils/erpExtensions";
 import { downloadStyledExcelSheet, readSpreadsheetFileAsRows } from "../../utils/excelExport";
 import { formatPKR, formatStockQuantity } from "../../utils/storeLogic";
 import { FgMrpWorkspace } from "./FgMrpWorkspace";
+import { MrpBucketsSummary } from "./MrpBucketsSummary";
+import { PurchaseOrderModal } from "./PurchaseOrderModal";
 import { SearchableSelect } from "../ui/SearchableSelect";
 
 function ProductionMrpTab({
@@ -46,6 +48,7 @@ function ProductionMrpTab({
   onSubmitDraftPoForApproval,
   onConvertDraftPoToOfficial,
   onDeleteDraftPo,
+  onCreateDirectPo,
   onNavigateToPurchaseOrders
 }) {
   const [subTab, setSubTab] = useState("fg-mrp");
@@ -60,6 +63,7 @@ function ProductionMrpTab({
   const [itemRawMatSearch, setItemRawMatSearch] = useState("");
   const [lastMrpRunAt, setLastMrpRunAt] = useState(null);
   const [mrpImportNotice, setMrpImportNotice] = useState(null);
+  const [dateRangePoModalOpen, setDateRangePoModalOpen] = useState(false);
   const mrpCsvInputRef = useRef(null);
   const explodedTableRef = useRef(null);
 
@@ -202,6 +206,10 @@ function ProductionMrpTab({
   }, [selectedMenuItems, invById, itemRawMatSearch]);
 
   const shortageRows = mrpRows.filter((r) => r.netShortage > 0);
+  const dateRangeBuckets = useMemo(
+    () => buildMrpBreakdownBuckets(mrpRows, inventory),
+    [mrpRows, inventory]
+  );
   const totalMrpOrderCost = shortageRows.reduce((s, r) => s + r.estimatedCostPkr, 0);
   const costingRows = menu.map((item) =>
     calculateProductCosting(item, inventory, erp.planningMeta)
@@ -371,6 +379,7 @@ function ProductionMrpTab({
           onSubmitDraftPoForApproval={onSubmitDraftPoForApproval}
           onConvertDraftPoToOfficial={onConvertDraftPoToOfficial}
           onDeleteDraftPo={onDeleteDraftPo}
+          onCreateDirectPo={onCreateDirectPo}
           onNavigateToPurchaseOrders={onNavigateToPurchaseOrders}
         />
       )}
@@ -974,6 +983,23 @@ function ProductionMrpTab({
               </table>
             </div>
           </section>
+
+          <MrpBucketsSummary
+            buckets={dateRangeBuckets}
+            testIdPrefix="daterange-mrp"
+            buttonLabel="Purchase Order"
+            onOpenPurchaseOrderModal={() => setDateRangePoModalOpen(true)}
+          />
+
+          <PurchaseOrderModal
+            isOpen={dateRangePoModalOpen}
+            onClose={() => setDateRangePoModalOpen(false)}
+            inventory={inventory}
+            suppliers={suppliers}
+            erp={erp}
+            prefillItems={dateRangeBuckets.itemsShort}
+            onCreateDirectPo={onCreateDirectPo}
+          />
         </div>
       )}
 

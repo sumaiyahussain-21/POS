@@ -98,6 +98,7 @@ function PurchasingModule({
     new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
   );
   const [grnItemSearch, setGrnItemSearch] = useState("");
+  const [grnHistorySearch, setGrnHistorySearch] = useState("");
   const [lastSavedGrn, setLastSavedGrn] = useState(null);
 
   const supById = new Map(suppliers.map((s) => [s.id, s]));
@@ -783,6 +784,7 @@ function PurchasingModule({
           <SupplierInvoiceFromPoModal
             po={invoiceModalState.po}
             existingInvoice={invoiceModalState.existingInvoice}
+            existingInvoices={allInvoices}
             initialMode={invoiceModalState.initialMode}
             onClose={() => setInvoiceModalState(null)}
             onCreateInvoice={onCreateInvoice}
@@ -1239,6 +1241,7 @@ function PurchasingModule({
               />
               <input
                 type="text"
+                autoComplete="off"
                 data-testid="grn-items-search-input"
                 value={grnItemSearch}
                 onChange={(e) => setGrnItemSearch(e.target.value)}
@@ -1442,62 +1445,112 @@ function PurchasingModule({
         </form>
 
         {/* GRN History Ledger */}
-        <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-[#FAF6EC]">
-            <h3 className="font-display text-sm font-bold text-[#1E1B18]">
-              Posted Goods Receipt Notes ({purchases.length})
-            </h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
-                <tr>
-                  <th className="px-4 py-3">GRN Doc #</th>
-                  <th className="px-4 py-3">Entry Type / Ref</th>
-                  <th className="px-4 py-3">Material</th>
-                  <th className="px-4 py-3">Batch</th>
-                  <th className="px-4 py-3">Supplier</th>
-                  <th className="px-4 py-3 text-right">Qty Received</th>
-                  <th className="px-4 py-3 text-right">Total Cost</th>
-                  <th className="px-4 py-3">Payment Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F3EEE6]">
-                {purchases.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-4 py-3 font-mono font-bold text-[#1E1B18] whitespace-nowrap">{p.grnNumber}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="inline-block whitespace-nowrap rounded-md bg-[#FAF6EC] border border-[#E7E0D5] px-2 py-0.5 text-[10px] font-bold text-[#574E42]">
-                        {p.grnType || "Purchase Order entry"}
-                      </span>
-                      {p.poNumber && p.poNumber !== "MANUAL" && (
-                        <span className="block text-[10px] font-mono text-[#786F63] mt-0.5">{p.poNumber}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 font-semibold">{p.inventoryItemName}</td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-[#574E42] whitespace-nowrap">{p.batchNumber || "—"}</td>
-                    <td className="px-4 py-3">{p.supplierName}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-[#15803D] whitespace-nowrap">
-                      +{formatStockQuantity(p.quantityReceived, p.unit)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono font-bold whitespace-nowrap">{formatPKR(p.totalCostPkr)}</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
-                          p.paymentStatus === "Paid"
-                            ? "bg-[#DCFCE7] text-[#15803D]"
-                            : "bg-[#FEF9C3] text-[#B45309]"
-                        }`}
-                      >
-                        {p.paymentStatus}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        {(() => {
+          const histNorm = grnHistorySearch.trim().toLowerCase();
+          const filteredPurchases = !histNorm
+            ? purchases
+            : purchases.filter((p) =>
+                String(p.grnNumber || "").toLowerCase().includes(histNorm) ||
+                String(p.poNumber || "").toLowerCase().includes(histNorm) ||
+                String(p.grnType || "").toLowerCase().includes(histNorm) ||
+                String(p.inventoryItemName || p.materialName || "").toLowerCase().includes(histNorm) ||
+                String(p.batchNumber || "").toLowerCase().includes(histNorm) ||
+                String(p.supplierName || "").toLowerCase().includes(histNorm) ||
+                String(p.paymentStatus || "").toLowerCase().includes(histNorm)
+              );
+          return (
+            <div className="rounded-2xl bg-white border border-[#E7E0D5] overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#EFE9DF] bg-[#FAF6EC] flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-sm font-bold text-[#1E1B18]">
+                  Posted Goods Receipt Notes ({filteredPurchases.length} / {purchases.length})
+                </h3>
+                <div className="relative w-full sm:w-72">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#786F63]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    data-testid="grn-history-search-input"
+                    value={grnHistorySearch}
+                    onChange={(e) => setGrnHistorySearch(e.target.value)}
+                    placeholder="Search GRN #, PO #, material, batch..."
+                    aria-label="Search posted GRN history"
+                    className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-8 pr-7 py-1.5 text-xs text-[#1E1B18] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                  {grnHistorySearch && (
+                    <button
+                      type="button"
+                      aria-label="Clear GRN history search"
+                      onClick={() => setGrnHistorySearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#786F63] hover:text-[#1E1B18] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#FAF8F4] border-b border-[#E7E0D5] text-[#574E42] font-bold">
+                    <tr>
+                      <th className="px-4 py-3">GRN Doc #</th>
+                      <th className="px-4 py-3">Entry Type / Ref</th>
+                      <th className="px-4 py-3">Material</th>
+                      <th className="px-4 py-3">Batch</th>
+                      <th className="px-4 py-3">Supplier</th>
+                      <th className="px-4 py-3 text-right">Qty Received</th>
+                      <th className="px-4 py-3 text-right">Total Cost</th>
+                      <th className="px-4 py-3">Payment Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F3EEE6]">
+                    {filteredPurchases.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-6 text-center text-xs text-[#786F63]">
+                          No GRN records match &ldquo;{grnHistorySearch}&rdquo;.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPurchases.map((p) => (
+                        <tr key={p.id}>
+                          <td className="px-4 py-3 font-mono font-bold text-[#1E1B18] whitespace-nowrap">{p.grnNumber}</td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span className="inline-block whitespace-nowrap rounded-md bg-[#FAF6EC] border border-[#E7E0D5] px-2 py-0.5 text-[10px] font-bold text-[#574E42]">
+                              {p.grnType || "Purchase Order entry"}
+                            </span>
+                            {p.poNumber && p.poNumber !== "MANUAL" && (
+                              <span className="block text-[10px] font-mono text-[#786F63] mt-0.5">{p.poNumber}</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-semibold">{p.inventoryItemName || p.materialName || "—"}</td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-[#574E42] whitespace-nowrap">{p.batchNumber || "—"}</td>
+                          <td className="px-4 py-3">{p.supplierName}</td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-[#15803D] whitespace-nowrap">
+                            +{formatStockQuantity(p.quantityReceived, p.unit)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold whitespace-nowrap">{formatPKR(p.totalCostPkr)}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                                p.paymentStatus === "Paid"
+                                  ? "bg-[#DCFCE7] text-[#15803D]"
+                                  : "bg-[#FEF9C3] text-[#B45309]"
+                              }`}
+                            >
+                              {p.paymentStatus}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   }

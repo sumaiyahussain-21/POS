@@ -47,7 +47,7 @@ import {
   Wallet,
   X
 } from "lucide-react";
-import { buildSystemAlerts, canRoleAccessModule } from "../utils/erpExtensions";
+import { buildSystemAlerts, canRoleAccessModule, getPendingDraftPurchasesSummary } from "../utils/erpExtensions";
 import { useVoiceRecognition } from "../utils/voiceSpeech";
 import { BrandLogo } from "./BrandLogo";
 import { CommandDashboardTab } from "./admin/CommandDashboardTab";
@@ -224,6 +224,56 @@ function AdminDashboard({
   const pendingPoApprovals = (erp.purchaseOrders || []).filter(
     (p) => p.status === "Draft" || p.status === "Draft (Pending Approval)"
   ).length;
+  const [draftBannerDismissed, setDraftBannerDismissed] = useState(false);
+  const pendingDraftSummary = useMemo(
+    () => getPendingDraftPurchasesSummary(erp),
+    [erp]
+  );
+  const draftPurchaseBanner =
+    pendingDraftSummary.totalCount > 0 && !draftBannerDismissed ? (
+      <div
+        role="alert"
+        data-testid="draft-purchase-notification-banner"
+        className="mb-4 rounded-2xl border-2 border-[#F59E0B] bg-[#FEF9C3] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs"
+      >
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Bell className="h-5 w-5 text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="min-w-0 text-xs">
+            <p className="font-display text-sm font-extrabold text-[#1E1B18]">
+              {pendingDraftSummary.totalCount} Item{pendingDraftSummary.totalCount === 1 ? "" : "s"} Pending in Draft Purchase
+            </p>
+            <p className="text-[#574E42] mt-0.5">
+              Action required: {pendingDraftSummary.poCount} Draft PO{pendingDraftSummary.poCount === 1 ? "" : "s"}
+              {pendingDraftSummary.mrpDraftPoCount > 0
+                ? ` and ${pendingDraftSummary.mrpDraftPoCount} MRP Draft PO${pendingDraftSummary.mrpDraftPoCount === 1 ? "" : "s"}`
+                : ""}{" "}
+              waiting for review
+              {pendingDraftSummary.previewItems.length > 0
+                ? ` (${pendingDraftSummary.previewItems.join(" · ")})`
+                : ""}.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="draft-purchase-review-btn"
+            onClick={() => onSelectTab("purchase-orders")}
+            className="rounded-xl bg-[#1E1B18] hover:bg-[#332E29] px-3.5 py-2 text-xs font-bold text-[#FDE047] cursor-pointer whitespace-nowrap"
+          >
+            Review Draft Purchases
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss draft purchase notification"
+            onClick={() => setDraftBannerDismissed(true)}
+            className="rounded-lg p-1.5 text-[#574E42] hover:bg-[#FDE047]/40 hover:text-[#1E1B18] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    ) : null;
   const activeKdsCount = orders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
   const userRole = adminUser?.role || "Owner/Admin";
 
@@ -781,6 +831,7 @@ function AdminDashboard({
 
         {/* Main Content Canvas with RBAC Guard */}
         <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-7 py-5 max-w-[1250px]">
+          {draftPurchaseBanner}
           {!hasAccessToActive ? (
             <div className="rounded-2xl bg-white border border-[#E7E0D5] p-10 text-center max-w-lg mx-auto my-8 space-y-4">
               <div className="h-12 w-12 rounded-2xl bg-[#FEF9C3] text-[#B45309] flex items-center justify-center mx-auto">
@@ -938,6 +989,7 @@ function AdminDashboard({
                   onSubmitDraftPoForApproval={onSubmitDraftPoForApproval}
                   onConvertDraftPoToOfficial={onConvertDraftPoToOfficial}
                   onDeleteDraftPo={onDeleteDraftPo}
+                  onCreateDirectPo={onCreateDirectPo}
                   onNavigateToPurchaseOrders={() => onSelectTab("purchase-orders")}
                 />
               )}

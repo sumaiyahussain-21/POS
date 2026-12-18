@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -8,12 +8,15 @@ import {
   FileSpreadsheet,
   Plus,
   Receipt,
+  Search,
   Trash2,
   Upload,
-  Wallet
+  Wallet,
+  X
 } from "lucide-react";
 import { formatPKR } from "../../utils/storeLogic";
 import { calculateProductCosting, calculateSupplierInvoiceTotals, parseAndValidateCsv } from "../../utils/erpLogic";
+import { extractPoInvoiceAutofill, generateUniqueInvoiceNumber } from "../../utils/erpExtensions";
 import { downloadStyledExcelSheet, readSpreadsheetFileAsRows, rowsToCsvText } from "../../utils/excelExport";
 import { SearchableSelect } from "../ui/SearchableSelect";
 
@@ -46,17 +49,21 @@ function FinanceAccountingModule({
   const glCsvInputRef = useRef(null);
   // ---- Screen 25: Supplier Invoice Entry (Discounts & Taxes) & Immediate Payment Processing State ----
   const initialPo = erp?.purchaseOrders?.[0] || null;
+  const initialAutofill = extractPoInvoiceAutofill(initialPo, 16);
   const [billPoId, setBillPoId] = useState(initialPo?.id || "");
-  const [billNumber, setBillNumber] = useState(`INV-V${Date.now().toString().slice(-4)}`);
-  const [billQty, setBillQty] = useState(String(initialPo?.orderedQuantity || 20));
-  const [billRate, setBillRate] = useState(String(initialPo?.unitPricePkr || 880));
+  const [billNumber, setBillNumber] = useState(() =>
+    generateUniqueInvoiceNumber(erp?.invoices || [], "INV-V")
+  );
+  const [billQty, setBillQty] = useState(String(initialAutofill.qty || ""));
+  const [billRate, setBillRate] = useState(String(initialAutofill.unitRatePkr || ""));
   const [billSubtotalOverride, setBillSubtotalOverride] = useState(
-    initialPo ? String(initialPo.totalPkr) : "17600"
+    initialPo ? String(initialAutofill.netPricePkr) : ""
   );
   const [billDiscountType, setBillDiscountType] = useState("flat"); // "flat" | "percent"
   const [billDiscountValue, setBillDiscountValue] = useState("0");
   const [billTaxType, setBillTaxType] = useState("percent"); // "percent" | "flat"
-  const [billTaxValue, setBillTaxValue] = useState("16");
+  const [billTaxValue, setBillTaxValue] = useState(String(initialAutofill.taxPct ?? 16));
+  const [billPaidPrice, setBillPaidPrice] = useState("");
   const [billDueDate, setBillDueDate] = useState(
     new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
   );
@@ -67,6 +74,22 @@ function FinanceAccountingModule({
   const [payAccount, setPayAccount] = useState("Meezan Bank Main");
   const [payRef, setPayRef] = useState("IBFT-9042");
   const [billStatusFilter, setBillStatusFilter] = useState("All");
+  const [billSearchQuery, setBillSearchQuery] = useState("");
+
+  useEffect(() => {
+    const pos = erp?.purchaseOrders || [];
+    if (pos.length === 0) return;
+    if (!billPoId || !pos.some((p) => p.id === billPoId)) {
+      const nextPo = pos[0];
+      const af = extractPoInvoiceAutofill(nextPo, 16);
+      setBillPoId(nextPo.id);
+      setBillQty(String(af.qty || 1));
+      setBillRate(String(af.unitRatePkr || 1));
+      setBillSubtotalOverride(String(af.netPricePkr));
+      setBillTaxType("percent");
+      setBillTaxValue(String(af.taxPct ?? 16));
+    }
+  }, [erp?.purchaseOrders, billPoId]);
 
   // ---- Screen 26: Operating Expenses & Petty Cash State ----
   const [expCategory, setExpCategory] = useState("Utilities");
@@ -90,12 +113,29 @@ function FinanceAccountingModule({
   if (screen === "supplier-bills") {
     const allBills = erp?.invoices || [];
     const todayIso = new Date().toISOString().slice(0, 10);
+    const billSearchNorm = billSearchQuery.trim().toLowerCase();
     const bills = allBills.filter((b) => {
       const bal = Math.max(0, b.totalPayablePkr - b.paidAmountPkr);
-      if (billStatusFilter === "Pending 3-Way Match") return b.matchStatus === "Exception";
-      if (billStatusFilter === "Unpaid/Due") return bal > 0 && b.dueDate >= todayIso;
-      if (billStatusFilter === "Overdue") return bal > 0 && b.dueDate < todayIso;
-      if (billStatusFilter === "Paid/Completed") return bal <= 0;
+      if (billStatusFilter === "Pending 3-Way Match" && b.matchStatus !== "Exception") return false;
+      if (billStatusFilter === "Unpaid/Due" && !(bal > 0 && b.dueDate >= todayIso)) return false;
+      if (billStatusFilter === "Overdue" && !(bal > 0 && b.dueDate < todayIso)) return false;
+      if (billStatusFilter === "Paid/Completed" && bal > 0) return false;
+      if (billSearchNorm) {
+        const hay = [
+          b.invoiceNumber,
+          b.linkedPoNumber,
+          b.poNumber,
+          b.supplierName,
+          b.materialName,
+          b.status,
+          b.notes,
+          b.specialScheme
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(billSearchNorm)) return false;
+      }
       return true;
     });
     const payments = erp?.payments || [];
@@ -107,6 +147,7 @@ function FinanceAccountingModule({
     const totalPaidAp = payments.reduce((s, p) => s + p.amountPkr, 0);
 
     const selectedPoForBill = (erp?.purchaseOrders || []).find((p) => p.id === billPoId) || erp?.purchaseOrders?.[0] || null;
+    const poAutofill = extractPoInvoiceAutofill(selectedPoForBill, 16);
     const computedSubtotal = Math.max(
       0,
       Math.round(
@@ -127,10 +168,12 @@ function FinanceAccountingModule({
       setBillPoId(nextPoId);
       const po = (erp?.purchaseOrders || []).find((p) => p.id === nextPoId);
       if (po) {
-        const qty = po.receivedQuantity > 0 ? po.receivedQuantity : po.orderedQuantity;
-        setBillQty(String(qty));
-        setBillRate(String(po.unitPricePkr));
-        setBillSubtotalOverride(String(po.totalPkr ?? Math.round(qty * po.unitPricePkr)));
+        const af = extractPoInvoiceAutofill(po, 16);
+        setBillQty(String(af.qty || 1));
+        setBillRate(String(af.unitRatePkr || 1));
+        setBillSubtotalOverride(String(af.netPricePkr));
+        setBillTaxType("percent");
+        setBillTaxValue(String(af.taxPct ?? 16));
       }
     };
 
@@ -171,36 +214,50 @@ function FinanceAccountingModule({
           </div>
         </div>
 
-        {/* Supplier Invoice Entry Form (with Discounts, Taxes & Final Bill) */}
+        {/* Supplier Invoice / Purchasing Invoice Entry Form (Auto-Fetched from PO) */}
         <form
           data-testid="supplier-invoice-form"
           onSubmit={(e) => {
             e.preventDefault();
             const targetPoId = selectedPoForBill?.id || billPoId;
-            if (!targetPoId || !billNumber.trim()) return;
+            if (!targetPoId) return;
+            const resolvedInvNumber =
+              billNumber.trim() && !allBills.some((b) => String(b.invoiceNumber || "").toUpperCase() === billNumber.trim().toUpperCase())
+                ? billNumber.trim()
+                : generateUniqueInvoiceNumber(allBills, "INV-V");
+            const manualPaid = Math.max(0, Math.round(Number(billPaidPrice) || 0));
             const createdInvoice = onCreateInvoice({
               poId: targetPoId,
-              invoiceNumber: billNumber.trim(),
-              invoiceQuantity: Math.max(1, Number(billQty) || 1),
-              invoiceUnitPricePkr: Math.max(1, Number(billRate) || 100),
+              invoiceNumber: resolvedInvNumber,
+              invoiceQuantity: Math.max(1, Number(billQty) || poAutofill.qty || 1),
+              invoiceUnitPricePkr: Math.max(1, Number(billRate) || poAutofill.unitRatePkr || 1),
               subtotalPkr: liveInvoiceTotals.subtotalPkr,
               discountType: billDiscountType,
               discountValue: Math.max(0, Number(billDiscountValue) || 0),
               taxType: billTaxType,
               taxValue: Math.max(0, Number(billTaxValue) || 0),
+              paidAmountPkr: manualPaid,
               dueDate: billDueDate,
-              notes: billNotes
+              notes: billNotes,
+              items: poAutofill.items
             });
-            setBillNumber(`INV-V${Date.now().toString().slice(-4)}`);
+            const nextBillsForSeq = createdInvoice ? [createdInvoice, ...allBills] : allBills;
+            setBillNumber(generateUniqueInvoiceNumber(nextBillsForSeq, "INV-V"));
             setBillDiscountValue("0");
+            setBillPaidPrice("");
             setBillNotes("");
-            // Immediately open payment processing for the newly saved invoice
+            // Only prompt secondary payment panel if an unpaid balance remains
             if (createdInvoice) {
-              setPayingInvoice(createdInvoice);
-              setPayAmount(String(createdInvoice.totalPayablePkr));
-              setPayMethod("Bank Transfer");
-              setPayAccount("Meezan Bank Main");
-              setPayRef(`PAY-${Date.now().toString().slice(-5)}`);
+              const remaining = Math.max(0, createdInvoice.totalPayablePkr - (createdInvoice.paidAmountPkr || 0));
+              if (remaining > 0) {
+                setPayingInvoice(createdInvoice);
+                setPayAmount(String(remaining));
+                setPayMethod("Bank Transfer");
+                setPayAccount("Meezan Bank Main");
+                setPayRef(`PAY-${Date.now().toString().slice(-5)}`);
+              } else {
+                setPayingInvoice(null);
+              }
             }
           }}
           className="rounded-2xl bg-white border border-[#E7E0D5] p-5 space-y-4 text-xs"
@@ -209,17 +266,29 @@ function FinanceAccountingModule({
             <div className="flex items-center gap-2">
               <Receipt className="h-4 w-4 text-[#B45309]" />
               <h2 className="font-display text-sm font-bold text-[#1E1B18]">
-                Record Supplier Invoice (Discounts &amp; Taxes)
+                Purchasing Invoice / Supplier Bill (Auto-Fetched from PO)
               </h2>
             </div>
             <span className="text-[11px] text-[#6B6359]">
-              Step 1: Enter supplier bill details → Step 2: Process Cash / Bank payment
+              Select PO Number to auto-fill Supplier, Material, Qty, Rate, Net Price, Tax &amp; Total Price · Enter Paid Price manually
             </span>
           </div>
 
+          {/* Row 1: Invoice Number (Auto Generate), Purchase Order Number, Supplier Name, Due Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-[#574E42] mb-1">Link Purchase Order (PO)</label>
+            <div>
+              <label className="block font-bold text-[#574E42] mb-1">Invoice Number (Auto-Generated)</label>
+              <input
+                type="text"
+                required
+                data-testid="invoice-number-input"
+                value={billNumber}
+                onChange={(e) => setBillNumber(e.target.value)}
+                className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF8F4] px-3 py-2 font-mono font-bold text-[#1E1B18]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-[#574E42] mb-1">Purchase Order Number</label>
               <SearchableSelect
                 data-testid="invoice-po-select"
                 value={selectedPoForBill?.id || billPoId}
@@ -234,14 +303,14 @@ function FinanceAccountingModule({
               </SearchableSelect>
             </div>
             <div>
-              <label className="block font-bold text-[#574E42] mb-1">Supplier Invoice #</label>
+              <label className="block font-bold text-[#574E42] mb-1">Supplier Name</label>
               <input
                 type="text"
-                required
-                data-testid="invoice-number-input"
-                value={billNumber}
-                onChange={(e) => setBillNumber(e.target.value)}
-                className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2 font-mono font-bold"
+                readOnly
+                data-testid="invoice-supplier-name"
+                value={poAutofill.supplierName}
+                placeholder="Auto-filled from PO"
+                className="w-full rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3 py-2 font-semibold text-[#1E1B18]"
               />
             </div>
             <div>
@@ -255,16 +324,29 @@ function FinanceAccountingModule({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {/* Row 2: Material Name, Qty, Rate, Net Price */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="sm:col-span-2 lg:col-span-1">
+              <label className="block font-bold text-[#574E42] mb-1">Material Name</label>
+              <input
+                type="text"
+                readOnly
+                data-testid="invoice-material-name"
+                value={poAutofill.materialName}
+                placeholder="Auto-filled from PO"
+                className="w-full rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3 py-2 font-semibold text-[#1E1B18]"
+              />
+            </div>
             <div>
-              <label className="block font-bold text-[#574E42] mb-1">Billed Qty</label>
+              <label className="block font-bold text-[#574E42] mb-1">Qty ({poAutofill.unit})</label>
               <input
                 type="number"
                 min={1}
                 step="any"
+                data-testid="invoice-qty-input"
                 value={billQty}
                 onChange={(e) => handleSyncQtyOrRate(e.target.value, billRate)}
-                className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2 font-mono"
+                className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2 font-mono font-bold"
               />
             </div>
             <div>
@@ -272,13 +354,14 @@ function FinanceAccountingModule({
               <input
                 type="number"
                 min={1}
+                data-testid="invoice-rate-input"
                 value={billRate}
                 onChange={(e) => handleSyncQtyOrRate(billQty, e.target.value)}
-                className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2 font-mono"
+                className="w-full rounded-xl border border-[#D8CFC2] px-3 py-2 font-mono font-bold"
               />
             </div>
             <div>
-              <label className="block font-bold text-[#574E42] mb-1">PO / Gross Subtotal (PKR)</label>
+              <label className="block font-bold text-[#574E42] mb-1">Net Price (PKR)</label>
               <input
                 type="number"
                 min={0}
@@ -288,6 +371,10 @@ function FinanceAccountingModule({
                 className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF8F4] px-3 py-2 font-mono font-bold"
               />
             </div>
+          </div>
+
+          {/* Row 3: Supplier Discount, Tax, Total Price (Auto), Paid Price (Manual) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="block font-bold text-[#574E42] mb-1">Supplier Discount</label>
               <div className="flex gap-1.5">
@@ -314,7 +401,7 @@ function FinanceAccountingModule({
               </div>
             </div>
             <div>
-              <label className="block font-bold text-[#574E42] mb-1">Supplier Tax (GST / VAT)</label>
+              <label className="block font-bold text-[#574E42] mb-1">Tax (GST / VAT)</label>
               <div className="flex gap-1.5">
                 <SearchableSelect
                   aria-label="Tax Type"
@@ -338,7 +425,62 @@ function FinanceAccountingModule({
                 />
               </div>
             </div>
+            <div>
+              <label className="block font-bold text-[#574E42] mb-1">Total Price (PKR)</label>
+              <input
+                type="text"
+                readOnly
+                data-testid="invoice-total-price-input"
+                value={formatPKR(liveInvoiceTotals.finalBillPkr)}
+                className="w-full rounded-xl border-2 border-[#F59E0B] bg-[#FEF9C3]/40 px-3 py-2 font-mono font-extrabold text-[#1E1B18]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-[#574E42] mb-1">Paid Price (PKR — Manual)</label>
+              <input
+                type="number"
+                min={0}
+                max={Math.max(0, liveInvoiceTotals.finalBillPkr)}
+                data-testid="invoice-paid-price-input"
+                value={billPaidPrice}
+                onChange={(e) => setBillPaidPrice(e.target.value)}
+                placeholder="Enter paid amount"
+                className="w-full rounded-xl border border-[#25D366]/60 bg-white px-3 py-2 font-mono font-bold text-[#15803D]"
+              />
+            </div>
           </div>
+
+          {/* Auto-Fetched PO Line Items Breakdown */}
+          {poAutofill.items.length > 0 && (
+            <div className="rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] overflow-hidden" data-testid="po-autofill-items-preview">
+              <div className="px-3.5 py-2 border-b border-[#EFE9DF] flex items-center justify-between text-[11px] font-bold text-[#574E42]">
+                <span>Fetched Purchase Order Items · {poAutofill.poNumber} ({poAutofill.supplierName})</span>
+                <span className="font-mono">{poAutofill.items.length} item(s)</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-white/70 text-[#6B6359]">
+                    <tr>
+                      <th className="px-3.5 py-1.5">Material</th>
+                      <th className="px-3 py-1.5 text-right">Quantity</th>
+                      <th className="px-3 py-1.5 text-right">Rate</th>
+                      <th className="px-3.5 py-1.5 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFE9DF]">
+                    {poAutofill.items.map((line) => (
+                      <tr key={line.key}>
+                        <td className="px-3.5 py-1.5 font-semibold text-[#1E1B18]">{line.materialName}</td>
+                        <td className="px-3 py-1.5 text-right font-mono">{line.quantity} {line.unit}</td>
+                        <td className="px-3 py-1.5 text-right font-mono">{formatPKR(line.unitPricePkr)}</td>
+                        <td className="px-3.5 py-1.5 text-right font-mono font-bold text-[#1E1B18]">{formatPKR(line.netPricePkr)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Live Invoice Summary Bar + Save Action */}
           <div
@@ -347,7 +489,7 @@ function FinanceAccountingModule({
           >
             <div className="flex flex-wrap items-center gap-4 text-xs">
               <div>
-                <span className="text-[#6B6359] block">Subtotal</span>
+                <span className="text-[#6B6359] block">Net Price</span>
                 <strong className="font-mono text-sm text-[#1E1B18]">
                   {formatPKR(liveInvoiceTotals.subtotalPkr)}
                 </strong>
@@ -368,12 +510,21 @@ function FinanceAccountingModule({
               </div>
               <span className="text-[#9E9589] font-bold">=</span>
               <div>
-                <span className="text-[#574E42] font-bold block">Final Bill (Net Payable)</span>
+                <span className="text-[#574E42] font-bold block">Total Price</span>
                 <strong
                   className="font-mono text-base font-extrabold text-[#1E1B18]"
                   data-testid="invoice-final-bill-preview"
                 >
                   {formatPKR(liveInvoiceTotals.finalBillPkr)}
+                </strong>
+              </div>
+              <div>
+                <span className="text-[#15803D] font-bold block">Paid / Balance</span>
+                <strong className="font-mono text-sm text-[#15803D]">
+                  {formatPKR(Math.max(0, Math.round(Number(billPaidPrice) || 0)))} /{" "}
+                  <span className="text-[#B45309]">
+                    {formatPKR(Math.max(0, liveInvoiceTotals.finalBillPkr - Math.max(0, Math.round(Number(billPaidPrice) || 0))))}
+                  </span>
                 </strong>
               </div>
             </div>
@@ -497,22 +648,50 @@ function FinanceAccountingModule({
           </form>
         )}
 
-        {/* Status Filter Chips */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {["All", "Pending 3-Way Match", "Unpaid/Due", "Overdue", "Paid/Completed"].map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setBillStatusFilter(tab)}
-              className={`rounded-full px-3.5 py-1.5 font-bold border transition-colors cursor-pointer ${
-                billStatusFilter === tab
-                  ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]"
-                  : "bg-white text-[#574E42] border-[#E7E0D5] hover:border-[#1E1B18]"
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+        {/* Status Filter Chips + Plain Live Search Bar (No Auto Dropdown on Click) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {["All", "Pending 3-Way Match", "Unpaid/Due", "Overdue", "Paid/Completed"].map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setBillStatusFilter(tab)}
+                className={`rounded-full px-3.5 py-1.5 font-bold border transition-colors cursor-pointer ${
+                  billStatusFilter === tab
+                    ? "bg-[#1E1B18] text-[#FDE047] border-[#1E1B18]"
+                    : "bg-white text-[#574E42] border-[#E7E0D5] hover:border-[#1E1B18]"
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#786F63]"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              autoComplete="off"
+              data-testid="supplier-bills-search-input"
+              value={billSearchQuery}
+              onChange={(e) => setBillSearchQuery(e.target.value)}
+              placeholder="Search Invoice #, PO #, Supplier, Material..."
+              aria-label="Search supplier bills"
+              className="w-full rounded-xl border border-[#D8CFC2] bg-white pl-8 pr-7 py-2 text-xs text-[#1E1B18] focus:border-[#F59E0B] focus:outline-none"
+            />
+            {billSearchQuery && (
+              <button
+                type="button"
+                aria-label="Clear supplier bill search"
+                onClick={() => setBillSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#786F63] hover:text-[#1E1B18] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Supplier Bills Ledger Table */}

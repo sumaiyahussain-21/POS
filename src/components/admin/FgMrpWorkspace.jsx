@@ -32,7 +32,10 @@ import {
   runFgBasedMrp
 } from "../../utils/fgMrpEngine";
 import { formatPKR } from "../../utils/storeLogic";
+import { buildMrpBreakdownBuckets } from "../../utils/erpExtensions";
 import { SearchableSelect } from "../ui/SearchableSelect";
+import { MrpBucketsSummary } from "./MrpBucketsSummary";
+import { PurchaseOrderModal } from "./PurchaseOrderModal";
 
 function FgMrpWorkspace({
   menu = [],
@@ -48,6 +51,7 @@ function FgMrpWorkspace({
   onSubmitDraftPoForApproval,
   onConvertDraftPoToOfficial,
   onDeleteDraftPo,
+  onCreateDirectPo,
   onNavigateToPurchaseOrders
 }) {
   const [screen, setScreen] = useState("run"); // "run" | "fg" | "materials" | "draftpos"
@@ -82,6 +86,7 @@ function FgMrpWorkspace({
   // Screen 4: Draft PO Filter & Inline Edit State
   const [draftFilter, setDraftFilter] = useState("All");
   const [draftEdits, setDraftEdits] = useState({}); // { [dpoId]: { [invId]: { quantity, unitPricePkr } } }
+  const [poModalOpen, setPoModalOpen] = useState(false);
 
   useEffect(() => {
     if (!drilldownMaterialId) return;
@@ -166,6 +171,11 @@ function FgMrpWorkspace({
   const drilldownMaterial = useMemo(
     () => mrpResult.materialAnalysis.find((m) => m.inventoryItemId === drilldownMaterialId) || null,
     [mrpResult.materialAnalysis, drilldownMaterialId]
+  );
+
+  const mrpBuckets = useMemo(
+    () => buildMrpBreakdownBuckets(mrpResult.materialAnalysis, inventory),
+    [mrpResult.materialAnalysis, inventory]
   );
 
   const filteredDraftPos = useMemo(() => {
@@ -422,6 +432,13 @@ function FgMrpWorkspace({
               </div>
             </div>
           </section>
+
+          <MrpBucketsSummary
+            buckets={mrpBuckets}
+            testIdPrefix="fgmrp-run"
+            buttonLabel="Purchase Order"
+            onOpenPurchaseOrderModal={() => setPoModalOpen(true)}
+          />
 
           {/* Left: MRP Planning Parameters | Right: 6-Step MRP Process Tracker */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -1237,6 +1254,13 @@ function FgMrpWorkspace({
               </table>
             </div>
           </section>
+
+          <MrpBucketsSummary
+            buckets={mrpBuckets}
+            testIdPrefix="fgmrp-materials"
+            buttonLabel="Purchase Order"
+            onOpenPurchaseOrderModal={() => setPoModalOpen(true)}
+          />
         </div>
       )}
 
@@ -1684,6 +1708,16 @@ function FgMrpWorkspace({
           </div>,
           document.body
         )}
+
+      <PurchaseOrderModal
+        isOpen={poModalOpen}
+        onClose={() => setPoModalOpen(false)}
+        inventory={inventory}
+        suppliers={suppliers}
+        erp={erp}
+        prefillItems={mrpBuckets.itemsShort}
+        onCreateDirectPo={onCreateDirectPo}
+      />
     </div>
   );
 }
