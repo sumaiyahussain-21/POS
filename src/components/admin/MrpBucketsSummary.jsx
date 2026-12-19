@@ -22,7 +22,7 @@ function BucketCard({ testId, title, count, subtitle, items, accentClass, badgeC
       {items.length === 0 ? (
         <p className="text-[11px] text-[#786F63] italic py-1">{emptyText}</p>
       ) : (
-        <ul className="space-y-1 max-h-40 overflow-y-auto pr-1 text-xs">
+        <ul className="space-y-1 text-xs">
           {items.map((item, idx) => (
             <li
               key={`${item.inventoryItemId || item.materialName}-${idx}`}
@@ -131,7 +131,7 @@ function MrpBucketsSummary({
           {shortAndNotUsed.length === 0 ? (
             <p className="text-[11px] text-[#786F63] italic py-1">All required items are fully covered.</p>
           ) : (
-            <ul className="space-y-1 max-h-40 overflow-y-auto pr-1 text-xs">
+            <ul className="space-y-1 text-xs">
               {shortAndNotUsed.map((item, idx) => (
                 <li
                   key={`${item.tag}-${item.inventoryItemId || item.materialName}-${idx}`}

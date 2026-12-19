@@ -212,6 +212,7 @@ function LiveOrdersTab({
             <input
               id="orders-search"
               type="text"
+              autoComplete="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search #ORD, customer, dish..."

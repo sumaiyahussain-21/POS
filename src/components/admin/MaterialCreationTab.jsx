@@ -324,6 +324,7 @@ function MaterialCreationTab({
             <input
               id="material-search"
               type="text"
+              autoComplete="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter by material, procurement, supplier..."

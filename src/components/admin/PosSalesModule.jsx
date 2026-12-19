@@ -95,9 +95,6 @@ function PosSalesModule({
 
   // ---- Screen 5: Sales Orders Ledger State ----
   const [ledgerSearch, setLedgerSearch] = useState("");
-  const [ledgerChannel, setLedgerChannel] = useState("All");
-  const [ledgerStatus, setLedgerStatus] = useState("All");
-  const [ledgerSort, setLedgerSort] = useState("newest");
   const [ledgerPage, setLedgerPage] = useState(1);
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState(null);
 
@@ -293,7 +290,8 @@ function PosSalesModule({
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#786F63]" />
                   <input
-                    type="search"
+                    type="text"
+                    autoComplete="off"
                     value={posSearch}
                     onChange={(e) => setPosSearch(e.target.value)}
                     placeholder="Quick search POS menu item..."
@@ -729,23 +727,19 @@ function PosSalesModule({
   if (screen === "sales-ledger") {
     const filtered = orders
       .filter((o) => {
-        if (ledgerChannel !== "All" && o.source !== ledgerChannel) return false;
-        if (ledgerStatus !== "All" && o.status !== ledgerStatus) return false;
         if (ledgerSearch.trim()) {
           const q = ledgerSearch.toLowerCase();
           return (
             o.orderNumber.toLowerCase().includes(q) ||
             o.customerName.toLowerCase().includes(q) ||
-            (o.tokenNumber || "").toLowerCase().includes(q)
+            (o.tokenNumber || "").toLowerCase().includes(q) ||
+            (o.source || "").toLowerCase().includes(q) ||
+            (o.status || "").toLowerCase().includes(q)
           );
         }
         return true;
       })
-      .sort((a, b) => {
-        if (ledgerSort === "highest") return b.totalPkr - a.totalPkr;
-        if (ledgerSort === "lowest") return a.totalPkr - b.totalPkr;
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      });
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     const pageSize = 8;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -851,65 +845,21 @@ function PosSalesModule({
 
         <div className="rounded-2xl bg-white border border-[#E7E0D5] p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 flex-1">
-            <div className="relative min-w-[200px] flex-1 max-w-xs">
+            <div className="relative min-w-[220px] flex-1 max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#786F63]" />
               <input
-                type="search"
+                type="text"
+                autoComplete="off"
+                data-testid="sales-ledger-search-input"
                 value={ledgerSearch}
                 onChange={(e) => {
                   setLedgerSearch(e.target.value);
                   setLedgerPage(1);
                 }}
-                placeholder="Search order #, token, customer..."
-                className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] pl-9 pr-3 py-2 text-xs text-[#1E1B18]"
+                placeholder="Search order #, token, customer, channel, status..."
+                className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] pl-9 pr-3 py-2 text-xs text-[#1E1B18] focus:bg-white focus:border-[#F59E0B] focus:outline-none"
               />
             </div>
-            <SearchableSelect
-              aria-label="Filter orders by channel"
-              searchPlaceholder="Search channel..."
-              value={ledgerChannel}
-              onChange={(e) => {
-                setLedgerChannel(e.target.value);
-                setLedgerPage(1);
-              }}
-              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold min-w-[140px]"
-            >
-              <option value="All">All Channels</option>
-              <option value="Website">Website</option>
-              <option value="WhatsApp">WhatsApp</option>
-              <option value="POS (Dine-In)">POS (Dine-In)</option>
-              <option value="POS (Takeaway)">POS (Takeaway)</option>
-              <option value="POS Dine-In">POS Dine-In</option>
-              <option value="POS Takeaway">POS Takeaway</option>
-            </SearchableSelect>
-            <SearchableSelect
-              aria-label="Filter orders by status"
-              searchPlaceholder="Search status..."
-              value={ledgerStatus}
-              onChange={(e) => {
-                setLedgerStatus(e.target.value);
-                setLedgerPage(1);
-              }}
-              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold min-w-[130px]"
-            >
-              <option value="All">All Statuses</option>
-              <option value="Pending">Pending</option>
-              <option value="Preparing">Preparing</option>
-              <option value="Ready">Ready</option>
-              <option value="Delivered">Delivered</option>
-              <option value="Cancelled">Cancelled</option>
-            </SearchableSelect>
-            <SearchableSelect
-              aria-label="Sort orders"
-              searchPlaceholder="Sort by..."
-              value={ledgerSort}
-              onChange={(e) => setLedgerSort(e.target.value)}
-              className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-2 text-xs font-semibold min-w-[135px]"
-            >
-              <option value="newest">Newest First</option>
-              <option value="highest">Highest Value</option>
-              <option value="lowest">Lowest Value</option>
-            </SearchableSelect>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -1283,11 +1233,12 @@ function PosSalesModule({
           <div className="relative flex-1 min-w-[200px] max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#786F63]" />
             <input
-              type="search"
+              type="text"
+              autoComplete="off"
               value={invoiceSearch}
               onChange={(e) => setInvoiceSearch(e.target.value)}
               placeholder="Search invoice #, order #, customer..."
-              className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] pl-9 pr-3 py-2 text-xs"
+              className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] pl-9 pr-3 py-2 text-xs focus:bg-white focus:border-[#F59E0B] focus:outline-none"
             />
           </div>
           <div className="flex gap-1.5">

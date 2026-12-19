@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   ArrowRight,
@@ -7,11 +8,14 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Eye,
+  FileText,
   History,
   Layers,
+  Package,
   Play,
   Plus,
   Scale,
+  Send,
   ShieldAlert,
   Trash2,
   X
@@ -104,6 +108,15 @@ function InventoryExtendedModule({
   const [confirmStockTake, setConfirmStockTake] = useState(false);
 
   const invById = useMemo(() => new Map(inventory.map((i) => [i.id, i])), [inventory]);
+
+  useEffect(() => {
+    if (!ropModalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setRopModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [ropModalOpen]);
 
   const resolveMaterialProcurementType = (item, meta) => {
     if (
@@ -251,9 +264,9 @@ function InventoryExtendedModule({
             type="button"
             data-testid="open-rop-config-modal-btn"
             onClick={() => openRopConfigModal(inventory[0])}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1E1B18] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#FDE047] hover:bg-[#332E29] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#F59E0B] border border-[#EAB308]/60 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1E1B18] shadow-xs hover:bg-[#FDE047] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Calculator className="h-4 w-4 text-[#D97706]" />
+            <Calculator className="h-4 w-4 text-[#1E1B18]" />
             Configure Material Reorder
           </button>
         </div>
@@ -378,314 +391,395 @@ function InventoryExtendedModule({
         </section>
 
         {/* Material Reorder Configuration Modal */}
-        {ropModalOpen && (
-          <div
-            data-testid="rop-config-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="rop-config-modal-title"
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-[#1E1B18]/45 backdrop-blur-[2px] p-4"
-          >
-            <div className="w-full max-w-lg rounded-2xl bg-white border border-[#E7E0D5] shadow-xl overflow-hidden animate-modal-in">
-              <div className="px-6 py-4 border-b border-[#EFE9DF] bg-[#FAF8F4] flex items-center justify-between gap-3">
-                <div>
-                  <h2
-                    id="rop-config-modal-title"
-                    className="font-display text-lg font-bold text-[#1E1B18]"
-                  >
-                    Material Reorder Configuration
-                  </h2>
-                  <p className="text-xs text-[#786F63] mt-0.5">
-                    Set Re-order Point, Lead Days, and Automatic PO or Draft PO workflow.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRopModalOpen(false)}
-                  aria-label="Close modal"
-                  className="rounded-lg p-1.5 text-[#786F63] hover:bg-[#EFE9DF] hover:text-[#1E1B18] cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveRopModal} className="p-6 space-y-5 text-xs">
-                {/* Material Selector */}
-                <div>
-                  <label className="block font-semibold text-[#1E1B18] mb-1.5">
-                    Raw Material
-                  </label>
-                  <SearchableSelect
-                    data-testid="rop-modal-material-select"
-                    value={ropModalItemId}
-                    onChange={(e) => handleRopModalMaterialSwitch(e.target.value)}
-                    placeholder="Search material..."
-                    className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 text-sm font-medium text-[#1E1B18]"
-                  >
-                    {inventory.map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        {inv.name} ({formatStockQuantity(inv.currentStock, inv.unit)} in stock)
-                      </option>
-                    ))}
-                  </SearchableSelect>
-                </div>
-
-                {/* Re-order Point & Lead Days */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label
-                        htmlFor="rop-modal-reorder-point"
-                        className="font-semibold text-[#1E1B18]"
-                      >
-                        Re-order Point ({modalItem?.unit || "units"})
-                      </label>
-                      {ropModalCustomOverride && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRopModalCustomOverride(false);
-                            setRopModalValue(String(modalAutoCalcRop));
-                          }}
-                          className="text-[11px] font-semibold text-[#B45309] hover:underline cursor-pointer"
-                        >
-                          Use Auto ({modalAutoCalcRop})
-                        </button>
-                      )}
+        {ropModalOpen && (() => {
+          const effectiveModalRop = Number(ropModalValue) > 0 ? Number(ropModalValue) : modalAutoCalcRop;
+          const modalTriggered = modalItem ? modalItem.currentStock <= effectiveModalRop : false;
+          return createPortal(
+            <div
+              data-testid="rop-config-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="rop-config-modal-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setRopModalOpen(false);
+              }}
+              className="fixed inset-0 z-[120] flex items-center justify-center bg-[#1E1B18]/50 backdrop-blur-[3px] p-4"
+            >
+              <div className="w-full max-w-xl max-h-[92vh] flex flex-col rounded-2xl bg-white border border-[#E7E0D5] shadow-2xl overflow-hidden animate-modal-in">
+                {/* Modal Header */}
+                <div className="shrink-0 px-6 py-3.5 border-b border-[#EFE9DF] bg-[#FAF6EC] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FEF9C3] border border-[#FDE047] text-[#B45309]">
+                      <Calculator className="h-4.5 w-4.5" />
                     </div>
-                    <input
-                      id="rop-modal-reorder-point"
-                      data-testid="rop-modal-reorder-point"
-                      type="number"
-                      min={0.1}
-                      step="any"
-                      value={ropModalValue}
-                      onChange={(e) => {
-                        setRopModalValue(e.target.value);
-                        setRopModalCustomOverride(true);
-                        setRopModalError("");
-                      }}
-                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 font-mono tabular-nums text-sm font-semibold text-[#1E1B18] focus:border-[#1E1B18] focus:outline-none"
-                    />
-                    <p className="text-[11px] text-[#786F63] mt-1 font-mono tabular-nums">
-                      Auto-calculated: {modalAutoCalcRop} {modalItem?.unit || ""}
-                    </p>
+                    <div className="min-w-0">
+                      <h2
+                        id="rop-config-modal-title"
+                        className="font-display text-lg font-bold text-[#1E1B18] leading-tight"
+                      >
+                        Material Reorder Configuration
+                      </h2>
+                      <p className="text-xs text-[#6B6359] mt-0.5 truncate">
+                        Set Re-order Point, Lead Days &amp; Automatic or Draft PO workflow.
+                      </p>
+                    </div>
                   </div>
-
-                  <div>
-                    <label
-                      htmlFor="rop-modal-lead-days"
-                      className="block font-semibold text-[#1E1B18] mb-1.5"
-                    >
-                      Lead Days
-                    </label>
-                    <input
-                      id="rop-modal-lead-days"
-                      data-testid="rop-modal-lead-days"
-                      type="number"
-                      min={1}
-                      step={1}
-                      value={ropModalLeadDays}
-                      onChange={(e) => {
-                        const nextLead = e.target.value;
-                        setRopModalLeadDays(nextLead);
-                        if (!ropModalCustomOverride) {
-                          const recalc = calculateReorderPoint(
-                            Math.max(0.5, Number(ropModalAvgDaily) || 5),
-                            Math.max(1, Number(nextLead) || 1),
-                            Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25)
-                          );
-                          setRopModalValue(String(recalc));
-                        }
-                      }}
-                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 font-mono tabular-nums text-sm font-semibold text-[#1E1B18] focus:border-[#1E1B18] focus:outline-none"
-                    />
-                    <p className="text-[11px] text-[#786F63] mt-1">
-                      Supplier delivery transit days
-                    </p>
-                  </div>
-                </div>
-
-                {/* Formula Inputs (Safety Buffer & Avg Daily Usage) */}
-                <div className="grid grid-cols-2 gap-4 pt-1 border-t border-[#F3EEE6]">
-                  <div>
-                    <label
-                      htmlFor="rop-modal-safety"
-                      className="block font-medium text-[#574E42] mb-1"
-                    >
-                      Safety Buffer Multiplier
-                    </label>
-                    <input
-                      id="rop-modal-safety"
-                      type="number"
-                      min={0.1}
-                      step={0.1}
-                      value={ropModalSafetyBuffer}
-                      onChange={(e) => {
-                        const nextBuf = e.target.value;
-                        setRopModalSafetyBuffer(nextBuf);
-                        if (!ropModalCustomOverride) {
-                          const recalc = calculateReorderPoint(
-                            Math.max(0.5, Number(ropModalAvgDaily) || 5),
-                            Math.max(1, Number(ropModalLeadDays) || 1),
-                            Math.max(0.1, Number(nextBuf) || 1.25)
-                          );
-                          setRopModalValue(String(recalc));
-                        }
-                      }}
-                      className="w-full rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] px-3 py-2 font-mono tabular-nums text-xs font-semibold text-[#1E1B18]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="rop-modal-avg-daily"
-                      className="block font-medium text-[#574E42] mb-1"
-                    >
-                      Avg Daily Usage ({modalItem?.unit || "units"})
-                    </label>
-                    <input
-                      id="rop-modal-avg-daily"
-                      type="number"
-                      min={0.5}
-                      step={0.5}
-                      value={ropModalAvgDaily}
-                      onChange={(e) => {
-                        const nextAvg = e.target.value;
-                        setRopModalAvgDaily(nextAvg);
-                        if (!ropModalCustomOverride) {
-                          const recalc = calculateReorderPoint(
-                            Math.max(0.5, Number(nextAvg) || 5),
-                            Math.max(1, Number(ropModalLeadDays) || 1),
-                            Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25)
-                          );
-                          setRopModalValue(String(recalc));
-                        }
-                      }}
-                      className="w-full rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] px-3 py-2 font-mono tabular-nums text-xs font-semibold text-[#1E1B18]"
-                    />
-                  </div>
-                </div>
-
-                {/* Procurement Type Radio Selection */}
-                <div data-testid="rop-modal-procurement-type">
-                  <span className="block font-semibold text-[#1E1B18] mb-2">
-                    Procurement Type
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      {
-                        value: "Automatic Purchase Order to Supplier",
-                        testId: "procurement-type-auto",
-                        title: "Automatic Purchase Order to Supplier",
-                        desc: "Auto-dispatches PO directly to the selected supplier when stock hits ROP."
-                      },
-                      {
-                        value: "Draft PO",
-                        testId: "procurement-type-draft",
-                        title: "Draft PO",
-                        desc: "Creates a Draft PO for admin review and approval before sending."
-                      }
-                    ].map((opt) => {
-                      const selected = ropModalProcurementType === opt.value;
-                      return (
-                        <label
-                          key={opt.value}
-                          data-testid={opt.testId}
-                          className={`flex items-start gap-2.5 rounded-xl border p-3.5 cursor-pointer transition-colors ${
-                            selected
-                              ? "border-[#1E1B18] bg-[#FAF6EC]"
-                              : "border-[#E7E0D5] bg-white hover:border-[#D8CFC2]"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="procurementType"
-                            value={opt.value}
-                            checked={selected}
-                            onChange={() => {
-                              setRopModalProcurementType(opt.value);
-                              setRopModalError("");
-                            }}
-                            className="mt-0.5 h-4 w-4 accent-[#1E1B18]"
-                          />
-                          <div>
-                            <span className="block font-semibold text-[#1E1B18] leading-snug">
-                              {opt.title}
-                            </span>
-                            <span className="block text-[11px] text-[#786F63] mt-1 leading-relaxed">
-                              {opt.desc}
-                            </span>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Conditional Supplier Name Searchable Dropdown */}
-                {ropModalProcurementType === "Automatic Purchase Order to Supplier" ? (
-                  <div
-                    data-testid="rop-modal-supplier-wrapper"
-                    className="rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] p-4 space-y-2"
-                  >
-                    <label className="block font-semibold text-[#1E1B18]">
-                      Supplier Name <span className="text-[#B91C1C]">*</span>
-                    </label>
-                    <SearchableSelect
-                      data-testid="rop-modal-supplier-select"
-                      value={ropModalSupplierId}
-                      onChange={(e) => {
-                        setRopModalSupplierId(e.target.value);
-                        setRopModalError("");
-                      }}
-                      placeholder="Search saved suppliers..."
-                      className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3 py-2.5 text-sm font-medium text-[#1E1B18]"
-                    >
-                      <option value="">Select a saved supplier...</option>
-                      {suppliers.map((sup) => (
-                        <option key={sup.id} value={sup.id}>
-                          {sup.name} · {sup.category || "General"} ({sup.leadTime || "Standard"})
-                        </option>
-                      ))}
-                    </SearchableSelect>
-                    <p className="text-[11px] text-[#786F63]">
-                      Showing all {suppliers.length} saved suppliers from your database.
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    data-testid="rop-modal-draft-notice"
-                    className="rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] px-4 py-3 text-xs text-[#574E42]"
-                  >
-                    <span className="font-semibold text-[#1E1B18]">Admin Draft Approval:</span>{" "}
-                    Triggered replenishment requests will be saved as Draft POs for manual supplier selection and approval.
-                  </div>
-                )}
-
-                {ropModalError && (
-                  <p className="text-xs font-semibold text-[#B91C1C]">{ropModalError}</p>
-                )}
-
-                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#EFE9DF]">
                   <button
                     type="button"
                     onClick={() => setRopModalOpen(false)}
-                    className="rounded-xl border border-[#D8CFC2] bg-white px-4 py-2 text-xs font-semibold text-[#574E42] hover:bg-[#FAF8F4] cursor-pointer"
+                    aria-label="Close modal"
+                    className="rounded-xl p-2 text-[#6B6359] hover:bg-[#EFE9DF] hover:text-[#1E1B18] transition-colors cursor-pointer shrink-0"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    data-testid="rop-modal-save-btn"
-                    className="rounded-xl bg-[#1E1B18] px-5 py-2 text-xs font-semibold text-[#FDE047] hover:bg-[#332E29] cursor-pointer"
-                  >
-                    Save Reorder Rule
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
-              </form>
-            </div>
-          </div>
-        )}
+
+                <form onSubmit={handleSaveRopModal} className="flex flex-col flex-1 min-h-0 text-xs">
+                  {/* Scrollable Body */}
+                  <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3.5">
+                    {/* Material Selector + Live Status Strip */}
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-1.5 font-bold text-[#1E1B18]">
+                        <Package className="h-3.5 w-3.5 text-[#B45309]" />
+                        Raw Material
+                      </label>
+                      <SearchableSelect
+                        data-testid="rop-modal-material-select"
+                        value={ropModalItemId}
+                        onChange={(e) => handleRopModalMaterialSwitch(e.target.value)}
+                        placeholder="Search material..."
+                        className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2 text-sm font-semibold text-[#1E1B18] focus:border-[#F59E0B] focus:outline-none"
+                      >
+                        {inventory.map((inv) => (
+                          <option key={inv.id} value={inv.id}>
+                            {inv.name} ({formatStockQuantity(inv.currentStock, inv.unit)} in stock)
+                          </option>
+                        ))}
+                      </SearchableSelect>
+
+                      {modalItem && (
+                        <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-[#EFE9DF] bg-[#FAF8F4] px-3.5 py-2">
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-[#786F63]">
+                              Current Stock
+                            </p>
+                            <p className="font-mono text-sm font-bold text-[#1E1B18] tabular-nums mt-0.5">
+                              {formatStockQuantity(modalItem.currentStock, modalItem.unit)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-[#786F63]">
+                              Effective ROP
+                            </p>
+                            <p className="font-mono text-sm font-bold text-[#B45309] tabular-nums mt-0.5">
+                              {effectiveModalRop} {modalItem.unit}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-[#786F63]">
+                              Status
+                            </p>
+                            <p
+                              className={`text-xs font-bold mt-1 ${
+                                modalTriggered ? "text-[#B91C1C]" : "text-[#15803D]"
+                              }`}
+                            >
+                              {modalTriggered ? "Reorder Triggered" : "Healthy"}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Reorder Parameters Group */}
+                    <div className="rounded-2xl border border-[#EFE9DF] bg-[#FAF8F4]/70 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#1E1B18]">
+                          Re-order Point &amp; Formula Settings
+                        </span>
+                        <span className="font-mono text-[10.5px] font-semibold text-[#6B6359] bg-white border border-[#E7E0D5] rounded-lg px-2 py-0.5 tabular-nums">
+                          Auto = {ropModalSafetyBuffer || 1.25} × {ropModalLeadDays || 1}d × {ropModalAvgDaily || 5} = {modalAutoCalcRop} {modalItem?.unit || ""}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              htmlFor="rop-modal-reorder-point"
+                              className="font-semibold text-[#1E1B18]"
+                            >
+                              Re-order Point ({modalItem?.unit || "units"})
+                            </label>
+                            {ropModalCustomOverride ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRopModalCustomOverride(false);
+                                  setRopModalValue(String(modalAutoCalcRop));
+                                }}
+                                className="text-[10.5px] font-bold text-[#B45309] hover:underline cursor-pointer"
+                              >
+                                Reset to Auto
+                              </button>
+                            ) : (
+                              <span className="text-[10.5px] font-semibold text-[#15803D]">
+                                Auto
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            id="rop-modal-reorder-point"
+                            data-testid="rop-modal-reorder-point"
+                            type="number"
+                            min={0.1}
+                            step="any"
+                            value={ropModalValue}
+                            onChange={(e) => {
+                              setRopModalValue(e.target.value);
+                              setRopModalCustomOverride(true);
+                              setRopModalError("");
+                            }}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2 font-mono tabular-nums text-sm font-bold text-[#1E1B18] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#FDE047]/40 focus:outline-none"
+                          />
+                          <p className="text-[10.5px] text-[#786F63] mt-1">
+                            {ropModalCustomOverride ? "Manual override active" : "Synced with formula"}
+                          </p>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="rop-modal-lead-days"
+                            className="block font-semibold text-[#1E1B18] mb-1"
+                          >
+                            Lead Days
+                          </label>
+                          <input
+                            id="rop-modal-lead-days"
+                            data-testid="rop-modal-lead-days"
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={ropModalLeadDays}
+                            onChange={(e) => {
+                              const nextLead = e.target.value;
+                              setRopModalLeadDays(nextLead);
+                              if (!ropModalCustomOverride) {
+                                const recalc = calculateReorderPoint(
+                                  Math.max(0.5, Number(ropModalAvgDaily) || 5),
+                                  Math.max(1, Number(nextLead) || 1),
+                                  Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25)
+                                );
+                                setRopModalValue(String(recalc));
+                              }
+                            }}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2 font-mono tabular-nums text-sm font-bold text-[#1E1B18] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#FDE047]/40 focus:outline-none"
+                          />
+                          <p className="text-[10.5px] text-[#786F63] mt-1">
+                            Supplier delivery transit days
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-[#EAE2D6]">
+                        <div>
+                          <label
+                            htmlFor="rop-modal-safety"
+                            className="block font-semibold text-[#574E42] mb-1"
+                          >
+                            Safety Buffer Multiplier
+                          </label>
+                          <input
+                            id="rop-modal-safety"
+                            type="number"
+                            min={0.1}
+                            step={0.1}
+                            value={ropModalSafetyBuffer}
+                            onChange={(e) => {
+                              const nextBuf = e.target.value;
+                              setRopModalSafetyBuffer(nextBuf);
+                              if (!ropModalCustomOverride) {
+                                const recalc = calculateReorderPoint(
+                                  Math.max(0.5, Number(ropModalAvgDaily) || 5),
+                                  Math.max(1, Number(ropModalLeadDays) || 1),
+                                  Math.max(0.1, Number(nextBuf) || 1.25)
+                                );
+                                setRopModalValue(String(recalc));
+                              }
+                            }}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-1.5 font-mono tabular-nums text-xs font-bold text-[#1E1B18] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#FDE047]/40 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="rop-modal-avg-daily"
+                            className="block font-semibold text-[#574E42] mb-1"
+                          >
+                            Avg Daily Usage ({modalItem?.unit || "units"})
+                          </label>
+                          <input
+                            id="rop-modal-avg-daily"
+                            type="number"
+                            min={0.5}
+                            step={0.5}
+                            value={ropModalAvgDaily}
+                            onChange={(e) => {
+                              const nextAvg = e.target.value;
+                              setRopModalAvgDaily(nextAvg);
+                              if (!ropModalCustomOverride) {
+                                const recalc = calculateReorderPoint(
+                                  Math.max(0.5, Number(nextAvg) || 5),
+                                  Math.max(1, Number(ropModalLeadDays) || 1),
+                                  Math.max(0.1, Number(ropModalSafetyBuffer) || 1.25)
+                                );
+                                setRopModalValue(String(recalc));
+                              }
+                            }}
+                            className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-1.5 font-mono tabular-nums text-xs font-bold text-[#1E1B18] focus:border-[#F59E0B] focus:ring-2 focus:ring-[#FDE047]/40 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Procurement Type Radio Selection */}
+                    <div data-testid="rop-modal-procurement-type" className="space-y-1.5">
+                      <span className="block font-bold text-[#1E1B18]">
+                        Procurement Type
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                          {
+                            value: "Automatic Purchase Order to Supplier",
+                            testId: "procurement-type-auto",
+                            title: "Automatic PO to Supplier",
+                            desc: "Auto-dispatches PO directly to the selected supplier when stock hits ROP.",
+                            Icon: Send
+                          },
+                          {
+                            value: "Draft PO",
+                            testId: "procurement-type-draft",
+                            title: "Draft PO",
+                            desc: "Creates a Draft PO for admin review and approval before sending.",
+                            Icon: FileText
+                          }
+                        ].map((opt) => {
+                          const selected = ropModalProcurementType === opt.value;
+                          const Icon = opt.Icon;
+                          return (
+                            <label
+                              key={opt.value}
+                              data-testid={opt.testId}
+                              className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-all ${
+                                selected
+                                  ? "border-[#F59E0B] bg-[#FEF9C3]/55 ring-1 ring-[#F59E0B]/40 shadow-xs"
+                                  : "border-[#E7E0D5] bg-white hover:border-[#D8CFC2] hover:bg-[#FAF8F4]"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="procurementType"
+                                value={opt.value}
+                                checked={selected}
+                                onChange={() => {
+                                  setRopModalProcurementType(opt.value);
+                                  setRopModalError("");
+                                }}
+                                className="mt-0.5 h-4 w-4 accent-[#B45309] shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <span className="flex items-center gap-1.5 font-bold text-[#1E1B18] leading-snug">
+                                  <Icon
+                                    className={`h-3.5 w-3.5 shrink-0 ${
+                                      selected ? "text-[#B45309]" : "text-[#786F63]"
+                                    }`}
+                                  />
+                                  {opt.title}
+                                </span>
+                                <span className="block text-[11px] text-[#6B6359] mt-0.5 leading-snug">
+                                  {opt.desc}
+                                </span>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Conditional Supplier Name Searchable Dropdown */}
+                    {ropModalProcurementType === "Automatic Purchase Order to Supplier" ? (
+                      <div
+                        data-testid="rop-modal-supplier-wrapper"
+                        className="rounded-xl border border-[#FDE047] bg-[#FFFBEB] p-3.5 space-y-1.5"
+                      >
+                        <label className="block font-bold text-[#1E1B18]">
+                          Supplier Name <span className="text-[#B91C1C]">*</span>
+                        </label>
+                        <SearchableSelect
+                          data-testid="rop-modal-supplier-select"
+                          value={ropModalSupplierId}
+                          onChange={(e) => {
+                            setRopModalSupplierId(e.target.value);
+                            setRopModalError("");
+                          }}
+                          placeholder="Search saved suppliers..."
+                          className="w-full rounded-xl border border-[#D8CFC2] bg-white px-3.5 py-2 text-sm font-medium text-[#1E1B18] focus:border-[#F59E0B] focus:outline-none"
+                        >
+                          <option value="">Select a saved supplier...</option>
+                          {suppliers.map((sup) => (
+                            <option key={sup.id} value={sup.id}>
+                              {sup.name} · {sup.category || "General"} ({sup.leadTime || "Standard"})
+                            </option>
+                          ))}
+                        </SearchableSelect>
+                        <p className="text-[11px] text-[#786F63]">
+                          Showing all {suppliers.length} saved suppliers from your database.
+                        </p>
+                      </div>
+                    ) : (
+                      <div
+                        data-testid="rop-modal-draft-notice"
+                        className="flex items-start gap-2.5 rounded-xl border border-[#E7E0D5] bg-[#FAF8F4] px-4 py-3 text-xs text-[#574E42]"
+                      >
+                        <FileText className="h-4 w-4 text-[#B45309] shrink-0 mt-0.5" />
+                        <p>
+                          <span className="font-bold text-[#1E1B18]">Admin Draft Approval:</span>{" "}
+                          Triggered replenishment requests will be saved as Draft POs for manual supplier selection and approval.
+                        </p>
+                      </div>
+                    )}
+
+                    {ropModalError && (
+                      <div className="flex items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#B91C1C]">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        {ropModalError}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Sticky Footer */}
+                  <div className="shrink-0 flex items-center justify-end gap-2.5 px-6 py-3 border-t border-[#EFE9DF] bg-[#FAF8F4]">
+                    <button
+                      type="button"
+                      onClick={() => setRopModalOpen(false)}
+                      className="rounded-xl border border-[#D8CFC2] bg-white px-4 py-2 text-xs font-semibold text-[#574E42] hover:bg-[#EFE9DF]/60 transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      data-testid="rop-modal-save-btn"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#F59E0B] border border-[#EAB308]/60 px-5 py-2 text-xs font-bold text-[#1E1B18] shadow-xs hover:bg-[#FDE047] transition-colors cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Save Reorder Rule
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
 
         {/* UoM Conversion Rules + Live Calculator */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

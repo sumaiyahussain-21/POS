@@ -21,7 +21,7 @@ function loadBiteFlowState() {
       wastageLogs: Array.isArray(parsed.wastageLogs) ? parsed.wastageLogs : [],
       suppliers: parsed.suppliers,
       adminUser: parsed.adminUser ?? {
-        name: "Ahmed Raza",
+        name: "Basit",
         email: "admin@biteflow.pk",
         role: "Kitchen Manager"
       }

@@ -3,7 +3,7 @@ export const INITIAL_ERP_STATE = {
   "employees": [
     {
       "id": "emp-owner",
-      "name": "Ahmed Raza",
+      "name": "Basit",
       "role": "Owner/Admin",
       "pin": "1111",
       "phone": "+92 300 8899441",
@@ -488,7 +488,7 @@ export const INITIAL_ERP_STATE = {
       "expectedDeliveryDate": "2026-12-11",
       "paymentTerms": "Net 7 Days",
       "status": "Sent",
-      "createdBy": "Ahmed Raza",
+      "createdBy": "Basit",
       "items": [
         {
           "inventoryItemId": "inv-chicken",
@@ -546,7 +546,7 @@ export const INITIAL_ERP_STATE = {
       "expectedDeliveryDate": "2026-12-08",
       "paymentTerms": "Net 7 Days",
       "status": "Fully Received",
-      "createdBy": "Ahmed Raza",
+      "createdBy": "Basit",
       "items": [
         {
           "inventoryItemId": "inv-buns",

@@ -140,11 +140,12 @@ function InventoryTab({
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#786F63]" />
           <input
-            type="search"
+            type="text"
+            autoComplete="off"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search SKU or material..."
-            className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] pl-8 pr-3 py-1.5 text-xs"
+            className="w-full rounded-xl border border-[#D8CFC2] bg-[#FAF6EC] pl-8 pr-3 py-1.5 text-xs focus:bg-white focus:border-[#F59E0B] focus:outline-none"
           />
         </div>
       </div>

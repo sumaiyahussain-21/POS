@@ -29,7 +29,7 @@ function BurgerBrandEmblem() {
 }
 
 const DEFAULT_STAFF = [
-  { id: "emp-1", name: "Sumaiya (Admin)", role: "Owner/Admin", pin: "1111", email: "sumaiyahussain270@gmail.com" },
+  { id: "emp-1", name: "Basit", role: "Owner/Admin", pin: "1111", email: "sumaiyahussain270@gmail.com" },
   { id: "emp-2", name: "Bilal Khan", role: "Cashier", pin: "2222", email: "bilal@biteflow.pk" },
   { id: "emp-3", name: "Chef Tariq", role: "Chef", pin: "3333", email: "tariq@biteflow.pk" },
   { id: "emp-4", name: "Sana Tariq", role: "Storekeeper", pin: "4444", email: "sana@biteflow.pk" }

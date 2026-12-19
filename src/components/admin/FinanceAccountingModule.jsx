@@ -1393,11 +1393,12 @@ function FinanceAccountingModule({
             </p>
           </div>
           <input
-            type="search"
+            type="text"
+            autoComplete="off"
             value={glFilter}
             onChange={(e) => setGlFilter(e.target.value)}
             placeholder="Filter GL account or ref..."
-            className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-1.5 text-xs"
+            className="rounded-xl border border-[#D8CFC2] bg-white px-3 py-1.5 text-xs focus:border-[#F59E0B] focus:outline-none"
           />
         </div>
         <div className="overflow-x-auto max-h-80 overflow-y-auto">

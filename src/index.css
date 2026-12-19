@@ -12,10 +12,102 @@
     background-color: #F7F4EF;
     color: #1E1B18;
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  ::selection {
+    background-color: rgba(253, 224, 71, 0.45);
+    color: #1E1B18;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.985);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(245, 158, 11, 0.55);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Subtle warm layered depth on white ERP cards & panels (preserves existing borders/colors) */
+  main .rounded-2xl.bg-white.border,
+  main .rounded-3xl.bg-white.border,
+  main .rounded-2xl.border.bg-white {
+    box-shadow:
+      0 1px 2px rgba(30, 27, 24, 0.03),
+      0 8px 20px -12px rgba(30, 27, 24, 0.09);
+  }
+
+  /* Tactile inner top highlight on tinted dashboard cards */
+  main button.rounded-2xl,
+  main button.rounded-3xl {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      0 1px 2px rgba(30, 27, 24, 0.03),
+      0 6px 16px -10px rgba(30, 27, 24, 0.08);
+  }
+
+  main button.rounded-2xl:hover:not(:disabled),
+  main button.rounded-3xl:hover:not(:disabled) {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      0 2px 4px rgba(30, 27, 24, 0.04),
+      0 12px 24px -12px rgba(30, 27, 24, 0.14);
+    transform: translateY(-1px);
+  }
+
+  /* Refined sticky sidebar & header backdrop separation */
+  header {
+    box-shadow: 0 1px 0 rgba(231, 224, 213, 0.65);
+  }
+
+  aside {
+    box-shadow: 1px 0 18px -14px rgba(30, 27, 24, 0.16);
+  }
+
+  /* Subtle warm hover feedback & cleaner header weight on ERP data tables */
+  main table thead th {
+    letter-spacing: 0.015em;
+  }
+
+  main table tbody tr {
+    transition: background-color 140ms ease;
+  }
+
+  main table tbody tr:hover {
+    background-color: rgba(250, 246, 236, 0.62);
+  }
+
+  /* Refined input & select polish */
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  main textarea {
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+  main textarea:focus {
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.28);
   }
 }
 
@@ -141,24 +233,34 @@
   animation: rowHighlightDown 1800ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Smooth, visually consistent vertical scrollbar for the Admin Sidebar */
-.sidebar-scroll {
+/* Smooth, visually consistent thin scrollbars across sidebar and tables */
+.sidebar-scroll,
+.overflow-x-auto,
+.overflow-y-auto {
   scrollbar-width: thin;
-  scrollbar-color: rgba(164, 145, 114, 0.55) transparent;
+  scrollbar-color: rgba(164, 145, 114, 0.5) transparent;
 }
-.sidebar-scroll::-webkit-scrollbar {
+.sidebar-scroll::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-.sidebar-scroll::-webkit-scrollbar-track {
+.sidebar-scroll::-webkit-scrollbar-track,
+.overflow-x-auto::-webkit-scrollbar-track,
+.overflow-y-auto::-webkit-scrollbar-track {
   background: transparent;
 }
-.sidebar-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(164, 145, 114, 0.45);
+.sidebar-scroll::-webkit-scrollbar-thumb,
+.overflow-x-auto::-webkit-scrollbar-thumb,
+.overflow-y-auto::-webkit-scrollbar-thumb {
+  background-color: rgba(164, 145, 114, 0.42);
   border-radius: 9999px;
 }
-.sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(132, 113, 84, 0.75);
+.sidebar-scroll::-webkit-scrollbar-thumb:hover,
+.overflow-x-auto::-webkit-scrollbar-thumb:hover,
+.overflow-y-auto::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(132, 113, 84, 0.72);
 }
 
 @media (prefers-reduced-motion: reduce) {

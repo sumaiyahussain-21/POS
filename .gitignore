@@ -6,4 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+<<<<<<< HEAD
+=======
+/data/
+>>>>>>> 457704a (chore: rename admin to Basit, polish ROP modal & UI, remove search bar dropdowns and MRP breakdown scrollbars)
 

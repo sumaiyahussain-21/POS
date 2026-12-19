@@ -578,7 +578,7 @@ function AdminDashboard({
           </div>
           <div className="min-w-0">
             <p className="text-[12.5px] font-bold text-[#1E1B18] truncate leading-tight">
-              {adminUser?.name ?? "Ahmed Raza"}
+              {adminUser?.name ?? "Basit"}
             </p>
             <p className="text-[11px] text-[#7A6F5D] truncate">{userRole}</p>
           </div>
@@ -702,11 +702,12 @@ function AdminDashboard({
               <Search className="h-4 w-4 text-[#786E5E] shrink-0" aria-hidden="true" />
               <input
                 type="text"
+                autoComplete="off"
                 value={commandInput}
                 onChange={(e) => setCommandInput(e.target.value)}
                 aria-label="Ask AI or hold Mic to receive stock, call, or order"
                 placeholder="Ask Chef BiteFlow AI (e.g. open KDS, check low stock, receive chicken)..."
-                className="w-full bg-transparent text-xs sm:text-sm text-[#1E1B18] placeholder:text-[#786E5E] focus:outline-none"
+                className="w-full min-w-0 truncate bg-transparent pr-1 text-xs sm:text-sm text-[#1E1B18] placeholder:text-[#786E5E] focus:outline-none"
               />
               <button
                 type="button"

@@ -808,7 +808,7 @@ export function createInitialState() {
     wastageLogs: INITIAL_WASTAGE_LOGS,
     suppliers: INITIAL_SUPPLIERS,
     adminUser: {
-  "name": "Ahmed Raza",
+  "name": "Basit",
   "email": "admin@biteflow.pk",
   "role": "Owner/Admin"
 }

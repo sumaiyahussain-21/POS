@@ -434,6 +434,7 @@ function ProductionMrpTab({
                     id="mrp-menu-search"
                     data-testid="mrp-menu-search-input"
                     type="text"
+                    autoComplete="off"
                     value={menuSearchQuery}
                     onChange={(e) => setMenuSearchQuery(e.target.value)}
                     placeholder="Type burger, deal, fries or drink name to filter & select multiple..."
@@ -621,6 +622,7 @@ function ProductionMrpTab({
                     />
                     <input
                       type="text"
+                      autoComplete="off"
                       data-testid="item-raw-materials-search"
                       value={itemRawMatSearch}
                       onChange={(e) => setItemRawMatSearch(e.target.value)}
